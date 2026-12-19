@@ -117,6 +117,18 @@ const RI = {
   mil: ['駐軍', '<path d="M5 18c0-7 5-11 11-11s11 4 11 11z" fill="#c7ccd4"/><path d="M3 18h26l-2 4H5z" fill="#9aa1ab"/><path d="M16 4c3 2 3 6 0 9-3-3-3-7 0-9z" fill="#c62828"/><path d="M8 26l16-8M24 26L8 18" stroke="#6b4a2a" stroke-width="2.4"/>'],
   date: ['日期', '<path d="M8 4h16M8 28h16" stroke="#7a451c" stroke-width="3"/><path d="M10 5c0 7 12 7 12 0zM10 27c0-7 12-7 12 0z" fill="#f6e7c1"/><path d="M12 25c1-3 7-3 8 0z" fill="#e3b36e"/><path d="M10 5c0 6 4 8 6 11 2-3 6-5 6-11M10 27c0-6 4-8 6-11 2 3 6 5 6 11" fill="none"/>'],
 };
+Object.assign(RI, {
+  hp: ['耐久', '<path d="M16 3l11 4v8c0 7-5 11-11 14C10 26 5 22 5 15V7z" fill="#5aa469"/><path d="M16 7l7 2.5v5.5c0 4.5-3 7.5-7 9.5" fill="#8fd19e" stroke="none"/>'],
+  atk: ['火力', '<rect x="6" y="11" width="17" height="8" rx="4" fill="#4a4a52" transform="rotate(-18 14 15)"/><circle cx="11" cy="22" r="5" fill="#8b5a2b"/><circle cx="11" cy="22" r="1.6" fill="#3a2415"/><path d="M24 7l3-2M26 11l4-1M23 4l1-3" stroke="#e8763a" stroke-width="2"/>'],
+  rng: ['射程', '<circle cx="16" cy="16" r="12" fill="#fff3d6"/><circle cx="16" cy="16" r="7.5" fill="#f2b8a0"/><circle cx="16" cy="16" r="3" fill="#c8402f"/><path d="M16 1v6M16 25v6M1 16h6M25 16h6" stroke-width="2"/>'],
+  spd: ['航速', '<path d="M14 4v20" stroke-width="2"/><path d="M15 5c7 3 9 9 8 16H15z" fill="#fffaf0"/><path d="M13 8c-4 3-6 8-6 13h6z" fill="#f1e6cc"/><path d="M5 26h20l-3 3H8z" fill="#8b5a2b"/><path d="M26 8h4M27 13h3M26 18h4" stroke="#2f9cd0" stroke-width="2"/>'],
+  troop: ['載兵', '<path d="M8 16c0-6 3.5-9 8-9s8 3 8 9z" fill="#c7ccd4"/><path d="M5 16h22l-2 3H7z" fill="#9aa1ab"/><path d="M16 3c2.5 1.5 2.5 4.5 0 6.5-2.5-2-2.5-5 0-6.5z" fill="#c62828"/><path d="M9 21h14v7H9z" fill="#2c6fbb"/>'],
+  cargo: ['載糧', '<path d="M7 9h18l-2 19H9z" fill="#d9b27a"/><path d="M7 9c3-3 15-3 18 0" fill="#f0d39c"/><path d="M12 9c1-4 7-4 8 0" fill="none"/><path d="M11 17h10M10.5 22h11" stroke="#a07440" stroke-width="1.3"/>'],
+  cons: ['糧耗', '<path d="M4 14h24c0 8-5 13-12 13S4 22 4 14z" fill="#e8c27a"/><path d="M4 14h24" stroke-width="2"/><path d="M11 10c0-3 2-3 2-6M17 10c0-3 2-3 2-6" stroke="#9aa1ab" stroke-width="1.6" fill="none"/>'],
+  hold: ['貨艙', '<path d="M4 10l12-6 12 6v13l-12 6-12-6z" fill="#c08a4a"/><path d="M4 10l12 6 12-6M16 16v13" fill="none"/><path d="M10 7l12 6" stroke="#7a451c" stroke-width="1.4"/>'],
+});
+const STIP = { hp: '耐久：船的血量，歸零就沉沒。', atk: '火力：每輪砲擊造成的傷害。', rng: '射程：射程較遠的一方可以先開砲。', spd: '航速：每回合能航行的距離。', troop: '載兵：可以搭載的士兵上限。', cargo: '載糧：可攜帶的糧食上限，決定航程。', cons: '糧耗：在海上每回合消耗的糧食。', hold: '貨艙：可以裝載的商品箱數。' };
+const sti = (k, v, extra = '') => `<span class="sti" data-tip="${STIP[k]}">${ricon(k, 17)}<b>${v}</b>${extra}</span>`;
 function ricon(k, s = 22) { const r = RI[k]; return r ? `<svg class="ri" width="${s}" height="${s}" viewBox="0 0 32 32" stroke="#3a2415" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">${r[1]}</svg>` : ''; }
 
 /* ================= Q 版頭像（SVG） ================= */
@@ -1618,7 +1630,7 @@ function pHome() {
   const n = me(), N = NAT[G.player], a = allocPct(n), p = n.pop;
   const out = { trade: `+${fmt(p * a.trade / 100 * 15 * (1 + 0.25 * (n.bld.market - 1)) * (N.bonus.trade || 1))} 金`, wood: `+${fmt(p * a.wood / 100 * 20 * (1 + 0.25 * (n.bld.lumber - 1)))} 木`, ore: `+${fmt(p * a.ore / 100 * 12 * (1 + 0.25 * (n.bld.mine - 1)))} 礦`, farm: `+${fmt(p * a.farm / 100 * 20 * (1 + 0.25 * (n.bld.farm - 1)))} 糧（全國消耗 ${fmt(p * 0.06)}）`, mil: `駐軍 ${fmt(garrison(n))}，戰力倍率 ×${sMult(n).toFixed(2)}` };
   let h = `<div class="row">${portrait(G.player, G.gender, 96)}<div><h2>${N.name}・${N.capital}</h2><div class="muted">${N.fleet}｜${N.perk}</div></div></div>`;
-  h += `<h3>人口分配</h3><div class="card"><div class="alloc">` + JOBS.map(([k, t]) => `<label for="al-${k}">${t}</label><input type="range" id="al-${k}" min="0" max="60" value="${n.alloc[k]}" data-alloc="${k}"><b>${Math.round(a[k] * 100)}%</b><small>${fmt(p * a[k])} 人・${out[k]}</small>`).join('') + `</div></div>`;
+  h += `<h3>人口分配</h3><div class="card"><div class="alloc">` + JOBS.map(([k, t]) => `<label for="al-${k}" class="jl">${ricon({ trade: 'gold', farm: 'food' }[k] || k, 18)}${t}</label><input type="range" id="al-${k}" min="0" max="60" value="${n.alloc[k]}" data-alloc="${k}"><b>${Math.round(a[k] * 100)}%</b><small>${fmt(p * a[k])} 人・${out[k]}</small>`).join('') + `</div></div>`;
   h += `<h3>本國市場</h3><div class="card"><p class="muted" style="margin:0">在首都買賣資源，價格比海外港口差。</p>` + ['wood', 'ore', 'food'].map(r => `<div class="row sp" style="margin-top:6px"><span>${RNAME[r]}：買 ${homePrice(G.player, r, false).toFixed(2)}／賣 ${homePrice(G.player, r, true).toFixed(2)}</span><span class="row"><button class="alt" data-act="hbuy" data-id="${r}" ${n.res.gold < homePrice(G.player, r, false) * 100 ? 'disabled' : ''}>買100</button><button class="alt" data-act="hsell" data-id="${r}" ${n.res[r] < 100 ? 'disabled' : ''}>賣100</button></span></div>`).join('') + `</div>`;
   h += `<div class="btns"><button class="alt" data-act="advisor">顧問建議</button><button class="alt" data-act="slots">存檔／讀取</button><button class="alt" data-act="restart">重新開始</button></div>`;
   return h;
@@ -1642,7 +1654,7 @@ function pYard() {
   STYPES.forEach((t, i) => {
     const d = shipDef(t, G.player), lock = n.bld.yard < d.tier, dis = lock || !canPay(n, d.cost) || n.shipQ.length >= 5;
     h += `<div class="card ${lock ? 'lock' : ''}">${SHIP_IMG[t] ? `<img src="img/ship_${t}.webp" alt="${d.name}" style="float:right;height:76px;margin:-4px 0 0 8px">` : ''}<div class="row sp"><b>${d.name}${t === 'flag' ? ' <span class="badge">國家旗艦</span>' : ''}</b><button data-act="ship" data-id="${t}" ${dis ? 'disabled' : ''}>${lock ? `需 Lv${d.tier}` : '建造'}</button></div>
-    <div class="stat"><span>耐久 ${d.hp}</span><span>火力 ${d.atk}</span><span>射程 ${d.rng}</span><span>航速 ${d.spd}</span><span>載兵 ${d.troop}</span><span>載糧 ${d.cargo}</span></div>
+    <div class="stat">${sti('hp', d.hp)}${sti('atk', d.atk)}${sti('rng', d.rng)}${sti('spd', d.spd)}${sti('troop', d.troop)}${sti('cargo', d.cargo)}</div>
     <div class="cost" style="margin-top:4px">${costHtml(n, d.cost)}・${d.turns} 回合・維護費 ${d.tier * 2} 金／回合</div></div>`;
   });
   return h;
@@ -1664,7 +1676,7 @@ function pFleet() {
   if (!f) return h + '<p class="muted">選取艦隊後，點地圖上的港口或海面即可設定航線。</p>';
   const st = fstat(f), here = f.dock != null ? port(f.dock) : null, own = here && here.owner === G.player, isCap = here && here.id === n.cap;
   h += `<h3>${f.name}詳情</h3><div class="card">
-  <div class="stat"><span>航速 ${st.spd}</span><span>火力 ${fmt(st.atk)}</span><span>射程 ${st.rng}</span><span>士兵 ${fmt(f.soldiers)}／${st.troop}</span><span>糧食 ${fmt(f.food)}／${st.cargo}</span><span>糧耗 ${st.cons}／回合</span><span style="grid-column:1/-1">貨艙 ${goodsUsed(f)}／${goodsCap(f)}${goodsUsed(f) ? `：${goodsText(f)}` : ''}</span></div>
+  <div class="stat">${sti('spd', st.spd)}${sti('atk', fmt(st.atk))}${sti('rng', st.rng)}${sti('troop', fmt(f.soldiers), `<i>／${st.troop}</i>`)}${sti('cargo', fmt(f.food), `<i>／${st.cargo}</i>`)}${sti('cons', st.cons, '<i>／回合</i>')}<span class="sti" style="grid-column:1/-1" data-tip="${STIP.hold}">${ricon('hold', 17)}<b>${goodsUsed(f)}</b><i>／${goodsCap(f)}</i>${goodsUsed(f) ? `<i>：${goodsText(f)}</i>` : ''}</span></div>
   ${heroSlotsHtml('fleet', f.id)}
   <p class="muted">續航：約 ${Math.floor(f.food / st.cons)} 回合，航程約 ${fmt(Math.floor(f.food / st.cons) * st.spd * 55)} 公里</p>
   ${f.ships.map((s, i) => { const d = shipDef(s.type, G.player); return `<div style="margin:6px 0"><div class="row sp"><span>${d.name}</span><span class="muted">${fmt(s.hp)}／${d.hp}</span></div><div class="hp"><b style="width:${s.hp / d.hp * 100}%"></b></div></div>`; }).join('')}
