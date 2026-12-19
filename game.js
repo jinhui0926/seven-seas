@@ -1062,11 +1062,30 @@ function portHero(p) { // 港口英雄的合計效果
   const list = G.heroes ? heroesFor('port', p.id) : []; if (!list.length) return null;
   return { name: list.map(h => h.name).join('、'), list, trade: Math.round(stack(list, 'trade')), admin: Math.round(stack(list, 'admin')), war: Math.round(stack(list, 'war')) };
 }
+function heroEffect(x, t, id) { // 這位英雄派到這裡的效果
+  if (t === 'fleet') return [[skillText(x), true], [`接舷戰力 +${Math.round(x.war * 0.2)}%`, false]];
+  const cap = port(id).kind === 'cap';
+  return [[`收入 +${Math.round(x.trade * (cap ? 0.4 : 0.5))}%`, x.trade >= 80], [`資源 +${Math.round(x.admin * (cap ? 0.3 : 0.5))}%`, x.admin >= 80], [`防禦 +${Math.round(x.war * 0.5)}%`, x.war >= 80]];
+}
+function heroPick(t, id) {
+  const list = heroesFor(t, id), cand = myHeroes().filter(x => !list.includes(x));
+  const score = x => t === 'fleet' ? x.war + x.lead + x.val * 200 : x.trade + x.admin + x.war * 0.6;
+  cand.sort((a, b) => score(b) - score(a));
+  const where = t === 'fleet' ? fleetById(id).name : port(id).name;
+  const note = t === 'fleet' ? '艦隊看重：技能、武力（接舷戰力）。同類技能可以疊加。' : '港口看重：商才→收入、治理→資源、武力→防禦。最強者全額，其他人各算一半。';
+  modal(`<h2>派英雄到${esc(where)}</h2><p class="muted">${note}已依適合程度排序。</p>` + cand.map((x, i) => {
+    const eff = heroEffect(x, t, id), busy = G.heroes[x.id].at;
+    return `<div class="card hpick ${i === 0 ? 'best' : ''}"><div class="row">${heroBadge(x, 46)}<div style="flex:1"><b style="font-size:16px">${esc(x.name)}</b> <span class="badge">${x.origin === 'pirate' ? '海盜' : x.origin === 'free' ? '在地' : NAT[x.origin].name}</span>${i === 0 ? ' <span class="badge" style="background:var(--gold)">最推薦</span>' : ''}<br><span class="muted">目前：${heroWhere(x.id)}</span></div></div>
+    <div class="sbs">${statBar('統率', x.lead)}${statBar('武力', x.war)}${statBar('商才', x.trade)}${statBar('治理', x.admin)}</div>
+    <div class="effs">${eff.map(([e, hi]) => `<span class="${hi ? 'hi' : ''}">${e}</span>`).join('')}</div>
+    <div class="row sp" style="margin-top:6px"><span class="muted">${busy ? '派過來後，會離開目前的位置。' : ''}</span><button data-act="heroAssign" data-id="${x.id}|${t}:${id}">派到這裡</button></div></div>`;
+  }).join('') + `<div class="btns"><button class="alt" data-act="closeModal">取消</button></div>`);
+}
 function heroSlotsHtml(t, id) {
   const list = heroesFor(t, id), max = heroSlots(t, id);
   let h = `<div class="hslots"><div class="row sp"><b>${t === 'fleet' ? '指揮英雄' : '鎮守英雄'}（${list.length}／${max}）</b></div>`;
   for (const x of list) h += `<div class="row sp hrow"><span class="row">${heroBadge(x, 30)}<span><b>${esc(x.name)}</b><br><span class="muted">${t === 'fleet' ? skillText(x) : `商${x.trade}・治${x.admin}・武${x.war}`}</span></span></span><button class="alt" data-act="unassign" data-id="${x.id}">撤下</button></div>`;
-  if (list.length < max) { const cand = myHeroes().filter(x => !list.includes(x)); h += cand.length ? `<select data-hsel="${t}:${id}"><option value="">＋ 加派英雄…</option>${cand.map(x => `<option value="${x.id}">${esc(x.name)}・${heroWhere(x.id)}</option>`).join('')}</select>` : `<p class="muted" style="margin:4px 0 0">沒有其他可派的英雄。</p>`; }
+  if (list.length < max) { const cand = myHeroes().filter(x => !list.includes(x)); h += cand.length ? `<button class="alt addh" data-act="heroPick" data-id="${t}:${id}">＋ 加派英雄（可比較能力）</button>` : `<p class="muted" style="margin:4px 0 0">沒有其他可派的英雄。到「英雄」頁招募更多吧。</p>`; }
   if (t === 'fleet' && list.length) { const sk = Object.keys(SKILL).map(k => [k, hb(fleetById(id), k)]).filter(([, v]) => v > 0); h += `<p class="muted" style="margin:4px 0 0">合計：${sk.map(([k, v]) => `${SKILL[k]} ${k === 'supply' || k === 'armor' ? '−' : '+'}${Math.round(v * 100)}%`).join('、')}${sk.length ? '、' : ''}接舷戰力 +${Math.round(heroWar(fleetById(id)) * 100)}%</p>`; }
   return h + `</div>`;
 }
@@ -1880,6 +1899,8 @@ document.addEventListener('click', e => {
     case 'nav': if ($('game').classList.contains('sheet') && (ui.tab === id || (id === 'more' && ['build', 'yard', 'hero', 'diplo', 'log', 'more'].includes(ui.tab)))) closeSheet(); else setTab(id); return;
     case 'navEnd': endTurn(); return;
     case 'ltToggle': $('lt').classList.toggle('col'); updPill(); return;
+    case 'heroPick': { const [t, i2] = id.split(':'); heroPick(t, +i2); return; }
+    case 'heroAssign': { const [hid, tgt] = id.split('|'), [t, i2] = tgt.split(':'); if (heroesFor(t, +i2).length >= heroSlots(t, +i2)) { toast('這裡的英雄已滿'); return; } G.heroes[hid].at = { t, id: +i2 }; $('modal').classList.add('hide'); toast(`${HD[hid].name}已派往${t === 'fleet' ? fleetById(+i2).name : port(+i2).name}`); break; }
     case 'unassign': G.heroes[id].at = null; toast(`${HD[id].name}改為待命`); break;
     case 'mgood': ui.mgood = id; render(); return;
     case 'mview': ui.mview = id; render(); return;
