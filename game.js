@@ -1839,9 +1839,11 @@ function goodsHtml(f, p) {
   const k = pg(p), used = goodsUsed(f), cap = goodsCap(f), n = me();
   const list = GK.filter(g => k.make.includes(g) || (f.goods && f.goods[g] > 0) || k.want.includes(g));
   let h = `<div class="card"><div class="row sp"><b>商品貿易</b><span class="muted">貨艙 ${used}／${cap} 箱</span></div><table class="gtab"><tr><th>商品</th><th>買價</th><th>賣價</th><th>船上</th><th></th></tr>`;
+  const nn = me(), known = G.ports.filter(q => q !== p && nn.known[q.id] && q.kind !== 'lair' && !(q.owner && atWar(G.player, q.owner))), tb = 1 + hb(f, 'trade');
+  const best = (g, sp) => { let b = null; for (const q of known) { const v = goodPrice(q, g, true, G.player) * tb; if (!b || v > b.v) b = { q, v }; } return !b ? null : b.v <= sp ? 'here' : b; };
   for (const g of list) {
     const can = k.make.includes(g), have = (f.goods && f.goods[g]) || 0, bp = goodPrice(p, g, false, G.player), sp = goodPrice(p, g, true, G.player) * (1 + hb(f, 'trade'));
-    h += `<tr><td>${goodTag(g)}</td><td>${can ? fmt(bp) : '—'}</td><td class="${k.want.includes(g) ? 'hi' : ''}">${fmt(sp)}</td><td>${have || ''}</td><td class="gb">${can ? `<button class="alt" data-act="gbuy" data-id="${g}" ${used >= cap || n.res.gold < bp ? 'disabled' : ''}>買10</button>` : ''}${have ? `<button class="alt" data-act="gsell" data-id="${g}">賣10</button><button class="alt" data-act="gsellall" data-id="${g}">全賣</button>` : ''}</td></tr>`;
+    h += `<tr><td>${goodTag(g)}</td><td>${can ? fmt(bp) : '—'}</td><td class="${k.want.includes(g) ? 'hi' : ''}">${fmt(sp)}</td><td>${have || ''}</td><td class="gb">${can ? `<button class="alt" data-act="gbuy" data-id="${g}" ${used >= cap || n.res.gold < bp ? 'disabled' : ''}>買10</button>` : ''}${have ? `<button class="alt" data-act="gsell" data-id="${g}">賣10</button><button class="alt" data-act="gsellall" data-id="${g}">全賣</button>` : ''}</td></td></tr>${(() => { const b = best(g, sp); return b && b !== 'here' ? `<tr class="gbrow"><td colspan="5"><button class="alt" data-act="sail" data-id="${b.q.id}">⛵ 最高賣價：${esc(b.q.name)} <b>${fmt(b.v)}</b>（+${Math.round((b.v / sp - 1) * 100)}%）前往</button></td></tr>` : b === 'here' ? `<tr class="gbrow"><td colspan="5" class="muted">這裡就是已知港口中賣價最高的</td></tr>` : ''; })()}`;
   }
   return h + `</table><p class="muted" style="margin:6px 0 0">同一港口連續買賣，價格會變動，幾個回合後恢復。</p></div>`;
 }
