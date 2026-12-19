@@ -106,6 +106,19 @@ const DIFF = {
   hard: { name: '困難', act: 1, prod: 1.15, aggr: 1, warTurn: 10, warRatio: 1.05 },
 };
 
+
+/* ================= 資源圖示 ================= */
+const RI = {
+  gold: ['金錢', '<ellipse cx="16" cy="23" rx="11" ry="4.5" fill="#c98b12"/><rect x="5" y="17" width="22" height="6" fill="#c98b12"/><ellipse cx="16" cy="17" rx="11" ry="4.5" fill="#f2c335"/><ellipse cx="16" cy="13" rx="11" ry="4.5" fill="#c98b12"/><rect x="5" y="9" width="22" height="4" fill="#c98b12"/><ellipse cx="16" cy="9" rx="11" ry="4.5" fill="#ffd95a"/><path d="M12 9h8M16 6.5v5" stroke="#a86d0a" stroke-width="1.8"/><ellipse cx="11" cy="8" rx="2.2" ry="1" fill="#fff6c4" stroke="none"/>'],
+  wood: ['木材', '<rect x="4" y="16" width="24" height="9" rx="4.5" fill="#a0612c"/><ellipse cx="26" cy="20.5" rx="3.5" ry="4.5" fill="#e3b36e"/><circle cx="26" cy="20.5" r="1.6" fill="none" stroke="#a0612c" stroke-width="1.2"/><rect x="6" y="7" width="22" height="9" rx="4.5" fill="#b87436" transform="rotate(-8 17 11.5)"/><ellipse cx="26.5" cy="10" rx="3.5" ry="4.5" fill="#efc27e" transform="rotate(-8 26.5 10)"/><path d="M9 21h9M10 11l9-1.3" stroke="#7a451c" stroke-width="1.3"/>'],
+  ore: ['礦石', '<path d="M4 25l4-11 7-5 9 3 4 9-3 6H7z" fill="#8a8f98"/><path d="M8 14l7-5 4 7-7 3z" fill="#b8bec7"/><path d="M15 19l4-9 5 6-3 7z" fill="#5ab0e0"/><path d="M19 10l2 6-2 3" fill="none" stroke="#d8f1ff" stroke-width="1.2"/><path d="M8 26l3-5 5 2" fill="none" stroke="#6b6f77" stroke-width="1.3"/>'],
+  food: ['食物', '<path d="M16 28V12M16 28l-6-14M16 28l6-14" stroke="#9a6a1a" stroke-width="2" fill="none"/><ellipse cx="16" cy="8" rx="3" ry="5.5" fill="#f0c14b"/><ellipse cx="9.5" cy="11" rx="2.6" ry="5" fill="#e8b23a" transform="rotate(-22 9.5 11)"/><ellipse cx="22.5" cy="11" rx="2.6" ry="5" fill="#e8b23a" transform="rotate(22 22.5 11)"/><path d="M10 22h12" stroke="#c0392b" stroke-width="3"/>'],
+  pop: ['人口', '<circle cx="11" cy="12" r="5.5" fill="#ffd9b8"/><path d="M5.5 11a5.5 5.5 0 0 1 11 0c-2-2-7-2-11 0z" fill="#4a2f1b"/><path d="M3 28c0-6 3.5-9 8-9s8 3 8 9z" fill="#2c6fbb"/><circle cx="22" cy="13" r="5" fill="#ffe2c6"/><path d="M17 12.5a5 5 0 0 1 10 0c-1.5-1.6-6.5-1.6-10 0z" fill="#8a5a2b"/><path d="M14.5 28c0-5 3-8 7.5-8s7.5 3 7.5 8z" fill="#c0392b"/>'],
+  mil: ['駐軍', '<path d="M5 18c0-7 5-11 11-11s11 4 11 11z" fill="#c7ccd4"/><path d="M3 18h26l-2 4H5z" fill="#9aa1ab"/><path d="M16 4c3 2 3 6 0 9-3-3-3-7 0-9z" fill="#c62828"/><path d="M8 26l16-8M24 26L8 18" stroke="#6b4a2a" stroke-width="2.4"/>'],
+  date: ['日期', '<path d="M8 4h16M8 28h16" stroke="#7a451c" stroke-width="3"/><path d="M10 5c0 7 12 7 12 0zM10 27c0-7 12-7 12 0z" fill="#f6e7c1"/><path d="M12 25c1-3 7-3 8 0z" fill="#e3b36e"/><path d="M10 5c0 6 4 8 6 11 2-3 6-5 6-11M10 27c0-6 4-8 6-11 2 3 6 5 6 11" fill="none"/>'],
+};
+function ricon(k, s = 22) { const r = RI[k]; return r ? `<svg class="ri" width="${s}" height="${s}" viewBox="0 0 32 32" stroke="#3a2415" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">${r[1]}</svg>` : ''; }
+
 /* ================= Q 版頭像（SVG） ================= */
 function avatar(nid, g) {
   const L = NAT[nid].look, sk = L.skin, hr = L.hair, c1 = L.c1, c2 = L.c2, f = g === 'f';
@@ -325,7 +338,7 @@ function buildCost(n, key) {
 }
 function canPay(n, cost) { return Object.keys(cost).every(r => n.res[r] >= cost[r]); }
 function pay(n, cost) { for (const r in cost) n.res[r] -= cost[r]; }
-function costHtml(n, cost) { return Object.keys(cost).filter(r => cost[r] > 0).map(r => `<span class="${n.res[r] < cost[r] ? 'no' : ''}">${RNAME[r]} ${fmt(cost[r])}</span>`).join('、'); }
+function costHtml(n, cost) { return Object.keys(cost).filter(r => cost[r] > 0).map(r => `<span class="ci ${n.res[r] < cost[r] ? 'no' : ''}" title="${RNAME[r]}">${ricon(r, 15)}${RNAME[r]} ${fmt(cost[r])}</span>`).join(' '); }
 function fstat(f) {
   const n = nat(f.owner), B = NAT[f.owner].bonus;
   let spd = 99, troop = 0, cargo = 0, crew = 0, atk = 0, hp = 0, mhp = 0, rng = 0;
@@ -1565,8 +1578,16 @@ function closeModal() { $('modal').classList.add('hide'); showQueued(); }
 function renderBar() {
   const n = me(), d = n.delta || {};
   $('me').innerHTML = `${portrait(G.player, G.gender, 46)}<div><b>${esc(G.cname)}</b><small>${NAT[G.player].name}・${dateStr()}</small></div>`;
-  const chip = (lab, v, dv) => `<div class="r"><small>${lab}</small><b>${fmt(v)}</b>${dv != null ? ` <span class="${dv >= 0 ? 'up' : 'dn'}">${dv >= 0 ? '+' : ''}${fmt(dv)}</span>` : ''}</div>`;
-  $('res').innerHTML = chip('金錢', n.res.gold, d.gold) + chip('木材', n.res.wood, d.wood) + chip('礦石', n.res.ore, d.ore) + chip('食物', n.res.food, d.food) + chip(`人口／${fmt(popCap(n))}`, n.pop, d.pop) + chip('駐軍', garrison(n)) + `<div class="r"><small>日期</small><b>${dateStr()}</b></div>`;
+  const sc = storeCap(n), dt = dv => dv != null ? `｜每回合 ${dv >= 0 ? '+' : ''}${fmt(dv)}` : '';
+  const chip = (k, v, dv, tip, extra = '') => `<div class="r" tabindex="0" data-tip="${esc(tip)}">${ricon(k, 24)}<span class="rv"><b>${typeof v === 'number' ? fmt(v) : v}</b>${extra}${dv != null ? `<span class="${dv >= 0 ? 'up' : 'dn'}">${dv >= 0 ? '+' : ''}${fmt(dv)}</span>` : ''}</span></div>`;
+  $('res').innerHTML =
+    chip('gold', n.res.gold, d.gold, `金錢${dt(d.gold)}\n用來建設、造船、招募英雄與駐軍。\n來源：市場貿易、稅收、貿易站、殖民地、商品買賣。`) +
+    chip('wood', n.res.wood, d.wood, `木材${dt(d.wood)}｜倉庫上限 ${fmt(sc)}\n用來建設與造船、修船。\n來源：伐木、殖民地、港口交易。`) +
+    chip('ore', n.res.ore, d.ore, `礦石${dt(d.ore)}｜倉庫上限 ${fmt(sc)}\n用來建設、造船與升級砲台。\n來源：採礦、殖民地、港口交易。`) +
+    chip('food', n.res.food, d.food, `食物${dt(d.food)}｜倉庫上限 ${fmt(sc)}\n人口每回合會吃掉食物，也是艦隊出海的糧食。\n變成負數時人口會減少。`) +
+    chip('pop', n.pop, d.pop, `人口｜上限 ${fmt(popCap(n))}\n分配到貿易、伐木、採礦、種田與士兵。\n食物有盈餘才會成長；升級民居可提高上限。`, `<i class="cap">／${fmt(popCap(n))}</i>`) +
+    chip('mil', garrison(n), null, `駐軍\n首都的守軍人數（人口 × 士兵比例）。\n也是可以裝上船的士兵來源。`) +
+    chip('date', dateStr(), null, `日期\n每結束一回合前進一個月。`);
 }
 function renderProg() {
   const el = $('prog'); if (!el || !G) return;
@@ -1924,6 +1945,19 @@ document.addEventListener('change', e => {
   }
 });
 $('endBtn').onclick = endTurn;
+// 圖示提示：滑鼠移過或手機點一下顯示中文說明
+{
+  const tip = document.createElement('div'); tip.id = 'tip'; tip.className = 'hide'; document.body.appendChild(tip); let tt = 0;
+  const show = el => { tip.textContent = el.dataset.tip; tip.classList.remove('hide'); const r = el.getBoundingClientRect(), w = Math.min(280, innerWidth - 16); tip.style.maxWidth = w + 'px'; const tw = tip.offsetWidth; tip.style.left = Math.max(8, Math.min(innerWidth - tw - 8, r.left + r.width / 2 - tw / 2)) + 'px'; tip.style.top = (r.bottom + 8) + 'px'; };
+  const hide = () => tip.classList.add('hide');
+  document.addEventListener('mouseover', e => { const el = e.target.closest('[data-tip]'); if (el && matchMedia('(hover:hover)').matches) show(el); });
+  const canHover = () => matchMedia('(hover:hover)').matches;
+  document.addEventListener('mouseout', e => { if (canHover() && e.target.closest('[data-tip]')) hide(); });
+  document.addEventListener('click', e => { const el = e.target.closest('[data-tip]'); if (!el) { hide(); return; } show(el); clearTimeout(tt); tt = setTimeout(hide, 3500); });
+  document.addEventListener('focusin', e => { const el = e.target.closest && e.target.closest('[data-tip]'); if (el) show(el); });
+  document.addEventListener('focusout', () => { if (canHover()) hide(); });
+  document.addEventListener('scroll', hide, true);
+}
 function tryCloseModal() {
   if ($('modal').classList.contains('hide')) return;
   if ($('mbox').querySelector('[data-act=pirFight]')) { toast('請先選擇付錢放行或開砲迎戰'); return; }

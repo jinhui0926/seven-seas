@@ -117,7 +117,10 @@ input::placeholder{color:var(--mute);-webkit-text-fill-color:var(--mute)}
 #bar .me b{font-family:"Noto Serif TC",serif;font-size:16px;white-space:nowrap}
 #bar .me small{display:block;color:var(--mute);font-size:12px;white-space:nowrap}
 #res{display:flex;gap:6px;flex:1}
-.r{flex:none;background:#fff;border:1px solid var(--line);border-radius:10px;padding:2px 8px;font-size:13px;line-height:1.25;white-space:nowrap}
+.r{flex:none;display:flex;align-items:center;gap:5px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:3px 9px 3px 5px;font-size:13px;line-height:1.15;white-space:nowrap;cursor:help;min-height:38px}
+.r .rv{display:flex;flex-direction:column}.r .rv span{font-size:11px}.r .cap{font-style:normal;font-size:11px;color:var(--mute)}
+.ri{flex:none;display:inline-block;vertical-align:-3px}.ci{white-space:nowrap;margin-right:6px}.ci .ri{margin-right:2px}
+#tip{position:fixed;z-index:60;background:var(--ink);color:var(--paper);padding:8px 11px;border-radius:10px;font-size:13px;line-height:1.5;white-space:pre-line;box-shadow:0 6px 18px rgba(0,0,0,.3);pointer-events:none}
 .r b{font-size:15px}
 .r small{display:block;font-size:11px;color:var(--mute)}
 .r .up{color:var(--ok)}.r .dn{color:var(--acc)}
@@ -250,7 +253,7 @@ textarea{border:1px solid var(--line);border-radius:10px;padding:8px;word-break:
 <div id="toast" style="opacity:0"></div>
 <div id="loading">正在繪製世界地圖…</div>
 
-<script src="firebase-sync.js?v=202612200145"></script>
-<script src="game.js?v=202612200145"></script>
+<script src="firebase-sync.js?v=202612200151"></script>
+<script src="game.js?v=202612200151"></script>
 </body>
 </html>
