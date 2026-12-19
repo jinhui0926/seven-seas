@@ -1119,7 +1119,7 @@ function pirateLoot(f, tierSum) {
 const SLOTS = 5;
 const slotKey = i => i === 0 ? 'sevenSeasSave' : 'sevenSeasSlot' + i;
 function readSlot(i) { try { const s = localStorage.getItem(slotKey(i)); if (!s) return null; const o = JSON.parse(s); return o && o.G ? o : { G: o, meta: null }; } catch (e) { return null; } }
-function metaOf(g) { return { nation: g.player, cname: g.cname, turn: g.turn, at: new Date().toLocaleString('zh-Hant', { hour12: false }) }; }
+function metaOf(g) { return { nation: g.player, gender: g.gender, cname: g.cname, turn: g.turn, at: new Date().toLocaleString('zh-Hant', { hour12: false }) }; }
 function writeSlot(i) { try { localStorage.setItem(slotKey(i), JSON.stringify({ meta: metaOf(G), G })); return true; } catch (e) { toast('存檔失敗：瀏覽器儲存空間不足'); return false; } }
 function slotsModal(inGame, confirmDel) {
   const row = i => {
@@ -1161,7 +1161,7 @@ function validSave(g) { return g && g.nations && g.ports && g.fleets && g.player
 // GitHub 版：有 firebase-sync.js 時改用 Google 帳號（Firebase）
 const FB = window.FBX || null;
 function fbSync() { cloudState = !FB.ready ? 'wait' : FB.user ? 'on' : 'login'; cloudInfo = {}; rerenderSlots(); renderAcct(); }
-function renderAcct() { const el = $('acctBtn'); if (!el || !FB) return; el.classList.remove('hide'); el.textContent = FB.user ? `已登入：${FB.user.name || FB.user.email}` : '用 Google 登入'; }
+function renderAcct() { if (FB && !G) { renderLogin(); if (FB.user && ui.wantLogin) { ui.wantLogin = false; showView('saves', true); } else if (ui.view === 'saves') renderSaves(); } const el = $('acctBtn'); if (!el || !FB) return; el.classList.remove('hide'); el.textContent = FB.user ? `已登入：${FB.user.name || FB.user.email}` : '用 Google 登入'; }
 if (FB) { window.addEventListener('fbchange', fbSync); setTimeout(fbSync, 0); }
 (async () => {
   try {
@@ -1823,6 +1823,12 @@ document.addEventListener('click', e => {
     case 'helpMenu': modal(`<h2>說明</h2><div class="btns" style="flex-direction:column"><button data-act="advisor">顧問建議（下一步怎麼做）</button><button data-act="daily">每日任務與登入獎勵</button><button data-act="help">航海指南</button><button data-act="questList">新手任務一覽</button><button class="alt" data-act="slots">存檔／讀取</button></div><div class="btns"><button class="alt" data-act="closeModal">關閉</button></div>`); return;
     case 'questList': questList(); return;
     case 'advisor': advisorModal(); return;
+    case 'vBack': showView(id); return;
+    case 'vNew': showView('new'); return;
+    case 'goGuest': showView('saves', true); return;
+    case 'goCont': showView('saves', true); return;
+    case 'loginG': ui.wantLogin = true; if (FB) FB.signIn().catch(er => { ui.wantLogin = false; toast('登入失敗：' + ((er && er.code) || '請再試一次')); }); return;
+    case 'sDel': if (ui.sDel === id) { try { localStorage.removeItem(slotKey(+id)); } catch (er) { } ui.sDel = null; toast('已刪除存檔'); } else { ui.sDel = id; toast('再按一次「刪除」確認'); } renderSaves(); return;
     case 'nav': if ($('game').classList.contains('sheet') && (ui.tab === id || (id === 'more' && ['build', 'yard', 'hero', 'diplo', 'log', 'more'].includes(ui.tab)))) closeSheet(); else setTab(id); return;
     case 'navEnd': endTurn(); return;
     case 'ltToggle': $('lt').classList.toggle('col'); updPill(); return;
@@ -1852,7 +1858,7 @@ document.addEventListener('click', e => {
     case 'slotDel': slotsModal(ui.slotsInGame, +id); return;
     case 'slotDelOk': try { localStorage.removeItem(slotKey(+id)); } catch (er) { } slotsModal(ui.slotsInGame); return;
     case 'restart': modal(`<h2>重新開始？</h2><p>目前的自動存檔會被清除，手動存檔欄位會保留。</p><div class="btns"><button class="red" data-act="doRestart">確定重新開始</button><button class="alt" data-act="closeModal">取消</button></div>`); return;
-    case 'doRestart': try { localStorage.removeItem('sevenSeasSave'); } catch (er) { } G = null; $('modal').classList.add('hide'); $('game').classList.add('hide'); $('setup').classList.remove('hide'); return;
+    case 'doRestart': try { localStorage.removeItem('sevenSeasSave'); } catch (er) { } G = null; $('modal').classList.add('hide'); $('game').classList.add('hide'); $('setup').classList.remove('hide'); showView('saves'); return;
     case 'build': { const c = buildCost(n, id); if (!canPay(n, c)) return; pay(n, c); n.build = { key: id, turns: n.bld[id] + 1 }; toast(`開始建設${BLD[id].name}`); G.st.build = 1; dcount('build'); break; }
     case 'ship': { const d = shipDef(id, G.player); if (!canPay(n, d.cost)) return; pay(n, d.cost); n.shipQ.push({ type: id, turns: d.turns }); dcount('ship'); toast(`開始建造${d.name}`); break; }
     case 'selFleet': ui.fleet = +id; { const fl = fleetById(+id); const [x, y] = cxy(fl.cell); cam.x = x; cam.y = y; clampCam(); } hint('點選港口或海面設定航線'); break;
@@ -1942,6 +1948,53 @@ function help() {
 
 /* ================= 開始畫面 ================= */
 let pick = 'portugal', gender = 'm', diff = 'normal';
+// ===== 開始畫面：登入 → 選存檔 → 選角色 =====
+const GICON = '<svg viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+function showView(v, auto) {
+  ui.view = v; ui.sDel = null;
+  for (const k of ['login', 'saves', 'new']) $('v' + k[0].toUpperCase() + k.slice(1)).classList.toggle('hide', k !== v);
+  $('setup').scrollTop = 0;
+  if (v === 'login') renderLogin();
+  if (v === 'saves') renderSaves(auto);
+  if (v === 'new') renderSetup();
+}
+function renderLogin() {
+  const box = $('loginBox'); if (!box) return;
+  $('crew').innerHTML = NIDS.map((id, i) => `<img src="img/${id}_${i % 2 ? 'f' : 'm'}.webp" alt="">`).join('');
+  const guest = `<button class="alt" data-act="goGuest">以訪客身分遊玩<span class="muted" style="font-weight:400;font-size:13px">（存在這台裝置）</span></button>`;
+  if (FB) {
+    if (!FB.ready) { box.innerHTML = `<h3>登入</h3><p class="muted">正在連線…</p><div class="opt">${guest}</div>`; return; }
+    if (FB.user) { box.innerHTML = `<h3>歡迎回來</h3><p class="muted" style="margin:0">已登入：${esc(FB.user.email || FB.user.name)}</p><div class="opt"><button data-act="goCont">以這個帳號繼續</button><button class="alt" data-act="fbLogout">登出／切換帳號</button>${guest}</div>`; return; }
+    box.innerHTML = `<h3>選擇登入方式</h3><p class="muted" style="margin:0">用 Google 登入，存檔會同步到雲端，手機、電腦都能接著玩。</p><div class="opt"><button class="gbtn" data-act="loginG">${GICON}用 Google 登入</button>${guest}</div>`;
+    return;
+  }
+  box.innerHTML = `<h3>準備出航</h3><p class="muted" style="margin:0">${cloudState === 'on' ? '已連結 Claude 帳號，可以使用雲端存檔。' : '存檔會保存在這台裝置；也可以用「存檔碼」搬到其他裝置。'}</p><div class="opt"><button data-act="goGuest">開始遊戲</button></div>`;
+}
+async function renderSaves(auto) {
+  const el = $('saveList'); if (!el) return;
+  const who = FB && FB.user ? `Google：${FB.user.email || FB.user.name}` : (cloudState === 'on' ? 'Claude 帳號' : '訪客（這台裝置）');
+  $('whoami').textContent = who;
+  const card = (m, src, cls, btns) => { const nid = NAT[m.nation] ? m.nation : 'portugal'; return `<div class="sv"><img src="img/${nid}_${m.gender === 'f' ? 'f' : 'm'}.webp" alt=""><div><span class="src ${cls}">${src}</span><br><b>${esc(m.cname || '無名船長')}</b>・${NAT[nid].name}・${dateStr(m.turn || 0)}<br><span class="muted">存於 ${esc(m.at || '')}</span></div><div class="acts">${btns}</div></div>`; };
+  const local = [];
+  for (let i = 0; i <= SLOTS; i++) { const sl = readSlot(i); if (sl && sl.G) local.push(card(sl.meta || metaOf(sl.G), i === 0 ? '本機自動存檔' : `本機存檔 ${i}`, '', `<button data-act="slotLoad" data-id="${i}">繼續</button>${i > 0 || true ? `<button class="${ui.sDel === String(i) ? 'red' : 'alt'}" data-act="sDel" data-id="${i}">${ui.sDel === String(i) ? '確定刪除' : '刪除'}</button>` : ''}`)); }
+  const useCloud = (FB && FB.user) || (!FB && cloudState === 'on');
+  let html = '';
+  if (useCloud) html += `<div id="cloudList"><p class="svnone">正在讀取雲端存檔…</p></div>`;
+  html += local.join('');
+  el.innerHTML = html || '';
+  let cloudCards = [];
+  if (useCloud) {
+    try {
+      const slots = FB ? ['auto', 'cloud1', 'cloud2', 'cloud3'] : ['cloud1', 'cloud2', 'cloud3'];
+      for (const sl of slots) { const d = await cGet(sl); if (d && d.meta) cloudCards.push(card(d.meta, sl === 'auto' ? '雲端自動備份' : `雲端 ${sl.slice(5)}`, 'cl', `<button data-act="${sl === 'auto' ? 'cLoadAuto' : 'cLoad'}" data-id="${sl.slice(5)}">繼續</button>`)); }
+      const cl = $('cloudList'); if (cl) cl.innerHTML = cloudCards.join('');
+    } catch (e) { const cl = $('cloudList'); if (cl) cl.innerHTML = '<p class="svnone">無法讀取雲端存檔</p>'; }
+  }
+  if (!local.length && !cloudCards.length) {
+    if (auto) { showView('new'); return; }
+    el.innerHTML = '<p class="svnone">還沒有存檔，按上方「開始新遊戲」選擇國家吧！</p>';
+  }
+}
 function renderSetup() {
   const maxR = { gold: 1900, wood: 1400, ore: 1100, food: 2200, pop: 3000 };
   $('natGrid').innerHTML = NIDS.map(id => { const N = NAT[id];
@@ -1952,7 +2005,6 @@ $('natGrid').onclick = e => { const b = e.target.closest('[data-nat]'); if (b) {
 $('genderSeg').onclick = e => { const b = e.target.closest('[data-g]'); if (!b) return; gender = b.dataset.g; [...$('genderSeg').children].forEach(x => x.classList.toggle('on', x === b)); renderSetup(); };
 $('diffSeg').onclick = e => { const b = e.target.closest('[data-d]'); if (!b) return; diff = b.dataset.d; [...$('diffSeg').children].forEach(x => x.classList.toggle('on', x === b)); };
 $('startBtn').onclick = () => { newGame(pick, gender, $('capName').value.trim() || '無名船長', diff); enterGame(true); };
-$('loadBtn').onclick = () => slotsModal(false);
 function enterGame(fresh) {
   ui = { tab: 'home', fleet: null, port: null, anim: null, reports: [], offers: [] };
   G.st = G.st || {}; G.q = G.q || 0; PGC.clear();
@@ -1970,7 +2022,7 @@ window.addEventListener('resize', () => { if (G) resize(); });
 
 /* ================= 啟動 ================= */
 renderSetup();
-if (anySave()) $('loadBtn').classList.remove('hide');
+showView('login');
 fetch('land.json').then(r => r.json()).then(polys => {
   buildWorld(polys);
   $('loading').classList.add('hide');
