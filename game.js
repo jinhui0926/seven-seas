@@ -1278,7 +1278,7 @@ function checkDaily(showNow) {
   if (showNow && !G.daily.claimed) dailyModal();
 }
 function dailyReady() { const d = G.daily; return d && (!d.claimed || d.tasks.some(k => !d.done[k] && (d.cnt[k] || 0) >= DAILY[k][1]) || (!d.bonus && d.tasks.every(k => d.done[k]))); }
-function updDailyDot() { const on = G && G.daily && dailyReady(); for (const id of ['dailyBtn', 'zdaily']) { const el = $(id); if (el) el.classList.toggle('dot', !!on); } }
+function updDailyDot() { const on = G && G.daily && dailyReady(); for (const id of ['dailyBtn', 'zdaily', 'nav-more']) { const el = $(id); if (el) el.classList.toggle('dot', !!on); } }
 function giftHero() {
   const pool = Object.keys(HD).filter(k => !G.heroes[k].owner && (HD[k].origin === G.player || HD[k].origin === 'free' || HD[k].origin === 'pirate'));
   if (!pool.length) { me().res.gold += 1500; return null; }
@@ -1508,7 +1508,7 @@ function tap(sx, sy) {
     const [wx, wy] = s2w(sx, sy); const c = cellOf(wx - 180, LAT0 - wy);
     if (!ocean[c]) { hint('那裡是陸地，請點選海面或港口'); return; }
     route(sf, c, null);
-  } else { ui.port = null; render(); draw(); }
+  } else { ui.port = null; if (isMobile()) closeSheet(); render(); draw(); }
 }
 function route(f, cell, pid) {
   const path = findPath(f.cell, cell);
@@ -1519,12 +1519,43 @@ function route(f, cell, pid) {
   const ownDest = pid != null && port(pid).owner === G.player;
   toast(`航線設定：約 ${turns} 回合抵達` + (turns > foodTurns && !ownDest ? `（⚠ 糧食只夠 ${foodTurns} 回合）` : ''));
   hint(`${f.name} → ${pid != null ? port(pid).name : '指定海域'}，按「結束回合」開始航行`);
+  if (isMobile()) closeSheet();
   render(); draw();
 }
 
 /* ================= 介面 ================= */
 const TABS = [['dash', '總覽'], ['home', '本國'], ['build', '建設'], ['yard', '造船廠'], ['fleet', '艦隊'], ['port', '港口'], ['hero', '英雄'], ['diplo', '外交'], ['log', '日誌']];
-function setTab(t) { ui.tab = t; $('panel').classList.remove('min'); $('game').classList.remove('pmin'); render(); }
+const isMobile = () => window.matchMedia && matchMedia('(max-width:820px)').matches;
+function setTab(t) { ui.tab = t; $('panel').classList.remove('min'); $('game').classList.remove('pmin'); if (isMobile()) $('game').classList.add('sheet'); render(); }
+function closeSheet() { $('game').classList.remove('sheet'); renderNav(); }
+const ICO = {
+  home: '<path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z"/>', fleet: '<path d="M3 17h18l-3 4H6zM12 3v12M12 4l6 9h-6M12 6l-5 7h5"/>', port: '<circle cx="12" cy="5" r="2"/><path d="M12 7v14M5 13a7 7 0 0 0 14 0M8 10h8"/>',
+  dash: '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="5" rx="1"/><rect x="13" y="10" width="8" height="11" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/>',
+  more: '<circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/>', end: '<path d="M5 4l12 8-12 8z"/>',
+  build: '<path d="M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6"/>', yard: '<path d="M4 15h16l-2 5H6zM8 15V7h8v8M12 3v4"/>', hero: '<path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/>',
+  diplo: '<path d="M4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16"/><circle cx="12" cy="12" r="8"/>', log: '<path d="M6 3h10l3 3v15H6zM9 9h7M9 13h7M9 17h5"/>', adv: '<path d="M12 3a6 6 0 0 1 4 10.5V17H8v-3.5A6 6 0 0 1 12 3zM9 21h6"/>',
+  daily: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/>', save: '<path d="M5 3h11l3 3v15H5zM8 3v6h8V3M8 21v-7h8v7"/>',
+};
+const svgI = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICO[k]}</svg>`;
+const NAV = [['home', '本國'], ['fleet', '艦隊'], ['end', '結束回合'], ['port', '港口'], ['dash', '總覽'], ['more', '更多']];
+function renderNav() {
+  const el = $('mnav'); if (!el || !G) return;
+  const open = $('game').classList.contains('sheet'), more = ['build', 'yard', 'hero', 'diplo', 'log', 'more'];
+  el.innerHTML = NAV.map(([k, t]) => k === 'end' ? `<button id="navEnd" data-act="navEnd">${svgI('end')}${t}</button>` : `<button id="nav-${k}" class="${open && (ui.tab === k || (k === 'more' && more.includes(ui.tab))) ? 'on' : ''}" data-act="nav" data-id="${k}">${svgI(k)}${t}</button>`).join('');
+  const nm = $('nav-more'); if (nm) nm.classList.toggle('dot', !!(G.daily && dailyReady()));
+  const tt = $('gripT'); if (tt) tt.textContent = ({ more: '更多', home: '本國', fleet: '艦隊', port: '港口', dash: '總覽', build: '建設', yard: '造船廠', hero: '英雄', diplo: '外交', log: '日誌' })[ui.tab] || '';
+}
+function pMore() {
+  const it = [['tab', 'build', 'build', '城市建設'], ['tab', 'yard', 'yard', '造船廠'], ['tab', 'hero', 'hero', '英雄'], ['tab', 'diplo', 'diplo', '外交'], ['tab', 'log', 'log', '航海日誌'],
+    ['advisor', '', 'adv', '顧問建議'], ['daily', '', 'daily', '每日任務'], ['questList', '', 'help', '新手任務'], ['help', '', 'help', '航海指南'], ['slots', '', 'save', '存檔／讀取']];
+  return `<div class="more">${it.map(([a, id, ic, t]) => `<button data-act="${a}" data-id="${id}" class="${a === 'daily' && G.daily && dailyReady() ? 'dot' : ''}">${svgI(ic)}${t}</button>`).join('')}</div><div class="btns" style="margin-top:14px"><button class="alt" data-act="restart">重新開始</button></div>`;
+}
+function updPill() {
+  const el = $('ltPill'); if (!el || !G) return;
+  const n = me(), busy = (n.build ? 1 : 0) + (n.shipQ.length ? 1 : 0) + G.fleets.filter(f => f.owner === G.player && f.path.length).length;
+  const q = Math.min(G.q || 0, QUESTS.length), open = !$('lt').classList.contains('col');
+  el.innerHTML = `${q < QUESTS.length ? `任務 <b>${q + 1}/${QUESTS.length}</b>・` : ''}進行中 <b>${busy}</b> ${open ? '▴' : '▾'}`;
+}
 function hint(t) { $('hint').textContent = t; }
 let toastT = 0;
 function toast(t) { const el = $('toast'); el.textContent = t; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => el.style.opacity = 0, 2600); }
@@ -1557,9 +1588,9 @@ function renderProg() {
 }
 function render() {
   if (!G) return;
-  renderBar(); renderProg();
+  renderBar(); renderProg(); renderNav(); updPill();
   $('tabs').innerHTML = TABS.map(([k, t]) => `<button class="${ui.tab === k ? 'on' : ''}" data-act="tab" data-id="${k}">${t}</button>`).join('');
-  const f = { dash: pDash, home: pHome, build: pBuild, yard: pYard, fleet: pFleet, port: pPort, hero: pHero, diplo: pDiplo, log: pLog }[ui.tab];
+  const f = { more: pMore, dash: pDash, home: pHome, build: pBuild, yard: pYard, fleet: pFleet, port: pPort, hero: pHero, diplo: pDiplo, log: pLog }[ui.tab];
   $('body').innerHTML = f();
 }
 function pHome() {
@@ -1792,6 +1823,9 @@ document.addEventListener('click', e => {
     case 'helpMenu': modal(`<h2>說明</h2><div class="btns" style="flex-direction:column"><button data-act="advisor">顧問建議（下一步怎麼做）</button><button data-act="daily">每日任務與登入獎勵</button><button data-act="help">航海指南</button><button data-act="questList">新手任務一覽</button><button class="alt" data-act="slots">存檔／讀取</button></div><div class="btns"><button class="alt" data-act="closeModal">關閉</button></div>`); return;
     case 'questList': questList(); return;
     case 'advisor': advisorModal(); return;
+    case 'nav': if ($('game').classList.contains('sheet') && (ui.tab === id || (id === 'more' && ['build', 'yard', 'hero', 'diplo', 'log', 'more'].includes(ui.tab)))) closeSheet(); else setTab(id); return;
+    case 'navEnd': endTurn(); return;
+    case 'ltToggle': $('lt').classList.toggle('col'); updPill(); return;
     case 'unassign': G.heroes[id].at = null; toast(`${HD[id].name}改為待命`); break;
     case 'mgood': ui.mgood = id; render(); return;
     case 'mview': ui.mview = id; render(); return;
@@ -1892,7 +1926,7 @@ function tryCloseModal() {
 }
 $('modal').addEventListener('click', e => { if (e.target === $('modal')) tryCloseModal(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') tryCloseModal(); });
-$('grip').onclick = () => { $('game').classList.toggle('pmin', $('panel').classList.toggle('min')); };
+$('grip').onclick = closeSheet;
 function help() {
   modal(`<h2>航海指南</h2>
   <p><b>1. 分配人口：</b>在「本國」調整貿易、伐木、採礦、種田、士兵的比例。食物要保持正數，人口才會成長。</p>
@@ -1926,7 +1960,7 @@ function enterGame(fresh) {
   if (!G.heroes) initHeroes();
   $('setup').classList.add('hide'); $('game').classList.remove('hide');
   resize();
-  const p = port(me().cap); cam.x = p.lon + 180; cam.y = LAT0 - p.lat; cam.s = Math.max(ch / 140, Math.min(10, cw / 70)); clampCam();
+  const p = port(me().cap); cam.x = p.lon + 180; cam.y = LAT0 - p.lat; cam.s = Math.max(ch / 140, Math.min(10, Math.max(cw, ch) / 75)); clampCam();
   const hf = G.fleets.find(f => f.owner === G.player); if (hf) ui.fleet = hf.id;
   render(); draw(); questCheck(); hint('點選艦隊或港口開始冒險');
   checkDaily(!fresh);
