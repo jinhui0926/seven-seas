@@ -8,6 +8,7 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const fmt = n => Math.round(n).toLocaleString('zh-Hant');
 const RES = [['gold', '金錢'], ['wood', '木材'], ['ore', '礦石'], ['food', '食物']];
 const RNAME = { gold: '金錢', wood: '木材', ore: '礦石', food: '食物' };
+const JOBTIP = { trade: '產出金錢，市場等級越高越多。', wood: '產出木材，伐木場等級越高越多。', ore: '產出礦石，礦場等級越高越多。', farm: '產出食物，人口要靠食物盈餘才會成長。', mil: '首都駐軍，也是可以裝上船的士兵。' };
 const JOBS = [['trade', '市場貿易'], ['wood', '伐木'], ['ore', '採礦'], ['farm', '種田畜牧'], ['mil', '士兵']];
 
 // 國家：起始資源、加成、外觀
@@ -350,6 +351,12 @@ function buildCost(n, key) {
 }
 function canPay(n, cost) { return Object.keys(cost).every(r => n.res[r] >= cost[r]); }
 function pay(n, cost) { for (const r in cost) n.res[r] -= cost[r]; }
+function upgradeInfo(s) { // 船艦升級：付兩種船的差價（含 15% 工錢），立即換裝
+  const i = STYPES.indexOf(s.type); if (i < 0 || i >= STYPES.length - 1) return null;
+  const cur = shipDef(s.type, G.player), nx = STYPES[i + 1], def = shipDef(nx, G.player), cost = {};
+  for (const r of ['gold', 'wood', 'ore']) cost[r] = Math.max(0, Math.round(((def.cost[r] || 0) - (cur.cost[r] || 0)) * 1.15));
+  return { to: nx, def, cost, lock: me().bld.yard < def.tier };
+}
 function costHtml(n, cost) { return Object.keys(cost).filter(r => cost[r] > 0).map(r => `<span class="ci ${n.res[r] < cost[r] ? 'no' : ''}" title="${RNAME[r]}">${ricon(r, 15)}${RNAME[r]} ${fmt(cost[r])}</span>`).join(' '); }
 function fstat(f) {
   const n = nat(f.owner), B = NAT[f.owner].bonus;
@@ -1158,7 +1165,7 @@ function slotsModal(inGame, confirmDel) {
     return `<div class="card"><div class="row sp"><span><span class="badge">${i === 0 ? '自動存檔' : '存檔 ' + i}</span><br>${info}</span><span class="row">${btns}</span></div></div>`;
   };
   ui.slotsInGame = inGame;
-  modal(`<h2>${inGame ? '存檔／讀取' : '讀取存檔'}</h2>` + cloudHtml(inGame) + `<h3>這台裝置的存檔</h3><p class="muted">自動存檔每回合更新；另有 ${SLOTS} 個手動欄位，只保存在這個瀏覽器。</p>` + [0, 1, 2, 3, 4, 5].map(row).join('') +
+  modal(`<h2>${inGame ? '存檔／讀取' : '讀取存檔'}</h2>` + cloudHtml(inGame) + (cloudOn() ? '' : `<h3>這台裝置的存檔</h3><p class="muted">自動存檔每回合更新；另有 ${SLOTS} 個手動欄位，只保存在這個瀏覽器。登入後改用雲端存檔。</p>` + [0, 1, 2, 3, 4, 5].map(row).join('')) +
     `<h3>存檔碼（跨裝置搬移）</h3><div class="card"><p class="muted" style="margin:0 0 6px">不需要登入：把進度轉成一串文字，貼到另一台裝置就能接著玩。</p><div class="btns" style="margin:0">${inGame ? '<button class="alt" data-act="codeOut">匯出存檔碼</button>' : ''}<button class="alt" data-act="codeIn">匯入存檔碼</button></div></div>` +
     `<div class="btns"><button class="alt" data-act="closeModal">關閉</button></div>`);
 }
@@ -1202,14 +1209,20 @@ const cloudDoc = i => CLOUD.db.doc(`data/users/${CLOUD.uid}/cloud${i}`);
 async function cGet(slot) { if (FB) return FB.load(slot); const s = await CLOUD.db.doc(`data/users/${CLOUD.uid}/${slot}`).get(); return s.exists ? s.data() : null; }
 async function cSet(slot, meta, data) { if (FB) return FB.save(slot, meta, data); return CLOUD.db.doc(`data/users/${CLOUD.uid}/${slot}`).set({ meta, data, v: 1 }); }
 let lastAuto = -1;
-async function cloudAuto() { // 登入 Google 時，每 5 回合自動存到雲端
-  if (!FB || !FB.user || !G || G.turn % 5 || G.turn === lastAuto) return; lastAuto = G.turn;
-  try { await cSet('auto', metaOf(G), await packSave()); } catch (e) { }
+let autoBusy = false, autoAgain = false;
+async function cloudAuto(force) { // 登入後每回合自動存到雲端
+  if (!cloudOn() || !G || (!force && G.turn === lastAuto)) return;
+  if (autoBusy) { autoAgain = true; return; }
+  autoBusy = true; lastAuto = G.turn;
+  try { await cSet('auto', metaOf(G), await packSave()); G._cloudErr = 0; }
+  catch (e) { if (!G._cloudErr) toast('雲端自動存檔失敗，下回合會再試'); G._cloudErr = 1; lastAuto = -1; }
+  autoBusy = false; if (autoAgain) { autoAgain = false; cloudAuto(true); }
 }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && G) cloudAuto(true); });
 async function cloudRefresh() {
   if (!CLOUD && !(FB && FB.user)) return;
   const t = setTimeout(() => { cloudInfo._err = '讀取逾時'; rerenderSlots(); }, 10000);
-  try { for (let i = 1; i <= CLOUD_SLOTS; i++) cloudInfo[i] = await cGet('cloud' + i); if (FB) cloudInfo.auto = await cGet('auto'); cloudInfo._ok = true; cloudInfo._err = ''; }
+  try { for (let i = 1; i <= CLOUD_SLOTS; i++) cloudInfo[i] = await cGet('cloud' + i); cloudInfo.auto = await cGet('auto'); cloudInfo._ok = true; cloudInfo._err = ''; }
   catch (e) { cloudInfo._err = '無法讀取雲端存檔'; }
   clearTimeout(t); rerenderSlots();
 }
@@ -1222,8 +1235,8 @@ function cloudHtml(inGame) {
   if (cloudState === 'off') return h + `<p class="muted" style="margin:0">目前無法使用雲端存檔：需要登入 claude.ai，並且是這個頁面擁有者的組織成員或受邀者。可以改用下方的「存檔碼」在不同裝置之間搬移進度。</p></div>`;
   if (!cloudInfo._ok && !cloudInfo._err) { cloudRefresh(); return h + `<p class="muted" style="margin:0">正在讀取雲端存檔…</p></div>`; }
   if (cloudInfo._err) h += `<p style="color:var(--acc);margin:0 0 6px">${cloudInfo._err}</p>`;
-  h += `<p class="muted" style="margin:0 0 6px">登入同一個${FB ? ' Google ' : ' Claude '}帳號，在手機或電腦都能讀取。只有你自己看得到。${FB ? '登入期間每 5 回合會自動備份一次。' : ''}</p>`;
-  if (FB && cloudInfo.auto && cloudInfo.auto.meta) { const m = cloudInfo.auto.meta; h += `<div class="row sp" style="margin:6px 0"><span><span class="badge">雲端自動備份</span><br><b>${esc(m.cname || '')}</b>・${NAT[m.nation] ? NAT[m.nation].name : ''}・${dateStr(m.turn)}<br><span class="muted">存於 ${esc(m.at || '')}</span></span><button class="alt" data-act="cLoadAuto">讀取</button></div>`; }
+  h += `<p class="muted" style="margin:0 0 6px">登入同一個${FB ? ' Google ' : ' Claude '}帳號，在手機或電腦都能讀取。只有你自己看得到。登入期間每回合都會自動存到雲端。</p>`;
+  if (cloudInfo.auto && cloudInfo.auto.meta) { const m = cloudInfo.auto.meta; h += `<div class="row sp" style="margin:6px 0"><span><span class="badge">雲端自動存檔</span><br><b>${esc(m.cname || '')}</b>・${NAT[m.nation] ? NAT[m.nation].name : ''}・${dateStr(m.turn)}<br><span class="muted">存於 ${esc(m.at || '')}</span></span><button class="alt" data-act="cLoadAuto">讀取</button></div>`; }
   for (let i = 1; i <= CLOUD_SLOTS; i++) {
     const c = cloudInfo[i], m = c && c.meta;
     h += `<div class="row sp" style="margin:6px 0;border-top:1px dashed var(--line);padding-top:6px"><span><span class="badge">雲端 ${i}</span><br>${m ? `<b>${esc(m.cname || '')}</b>・${NAT[m.nation] ? NAT[m.nation].name : ''}・${dateStr(m.turn)}<br><span class="muted">存於 ${esc(m.at || '')}</span>` : '<span class="muted">（空）</span>'}</span><span class="row">${inGame ? `<button data-act="cSave" data-id="${i}">${m ? '覆蓋' : '存到雲端'}</button>` : ''}${m ? `<button class="alt" data-act="cLoad" data-id="${i}">讀取</button>` : ''}</span></div>`;
@@ -1236,7 +1249,7 @@ async function cloudSave(i) {
   rerenderSlots();
 }
 async function cloudLoad(i) {
-  try { const d = await cGet(typeof i === 'string' ? i : 'cloud' + i); if (!d) { toast('這個雲端欄位是空的'); return; } const g = await unpackSave(d.data); if (!validSave(g)) throw 0; G = g; $('modal').classList.add('hide'); enterGame(false); toast(typeof i === 'string' ? '已讀取雲端自動備份' : `已讀取雲端 ${i}`); }
+  try { const d = await cGet(typeof i === 'string' ? i : 'cloud' + i); if (!d) { toast('這個雲端欄位是空的'); return; } const g = await unpackSave(d.data); if (!validSave(g)) throw 0; G = g; $('modal').classList.add('hide'); enterGame(false); toast(typeof i === 'string' ? '已讀取雲端自動存檔' : `已讀取雲端 ${i}`); }
   catch (e) { toast('讀取雲端存檔失敗'); }
 }
 async function exportCode() {
@@ -1326,6 +1339,7 @@ function dailyModal(msg) {
 /* ================= 存檔 ================= */
 function save() { try { localStorage.setItem('sevenSeasSave', JSON.stringify({ meta: metaOf(G), G })); } catch (e) { } updDailyDot(); }
 function loadSave() { const s = readSlot(0); return s ? s.G : null; }
+const cloudOn = () => !!((typeof FB !== 'undefined' && FB && FB.user) || (typeof FB !== 'undefined' && !FB && cloudState === 'on'));
 function anySave() { for (let i = 0; i <= SLOTS; i++) if (readSlot(i)) return true; return false; }
 
 /* ================= 地圖繪製 ================= */
@@ -1630,7 +1644,7 @@ function pHome() {
   const n = me(), N = NAT[G.player], a = allocPct(n), p = n.pop;
   const out = { trade: `+${fmt(p * a.trade / 100 * 15 * (1 + 0.25 * (n.bld.market - 1)) * (N.bonus.trade || 1))} 金`, wood: `+${fmt(p * a.wood / 100 * 20 * (1 + 0.25 * (n.bld.lumber - 1)))} 木`, ore: `+${fmt(p * a.ore / 100 * 12 * (1 + 0.25 * (n.bld.mine - 1)))} 礦`, farm: `+${fmt(p * a.farm / 100 * 20 * (1 + 0.25 * (n.bld.farm - 1)))} 糧（全國消耗 ${fmt(p * 0.06)}）`, mil: `駐軍 ${fmt(garrison(n))}，戰力倍率 ×${sMult(n).toFixed(2)}` };
   let h = `<div class="row">${portrait(G.player, G.gender, 96)}<div><h2>${N.name}・${N.capital}</h2><div class="muted">${N.fleet}｜${N.perk}</div></div></div>`;
-  h += `<h3>人口分配</h3><div class="card"><div class="alloc">` + JOBS.map(([k, t]) => `<label for="al-${k}" class="jl">${ricon({ trade: 'gold', farm: 'food' }[k] || k, 18)}${t}</label><input type="range" id="al-${k}" min="0" max="60" value="${n.alloc[k]}" data-alloc="${k}"><b>${Math.round(a[k] * 100)}%</b><small>${fmt(p * a[k])} 人・${out[k]}</small>`).join('') + `</div></div>`;
+  h += `<h3>人口分配</h3><div class="card"><div class="alloc">` + JOBS.map(([k, t]) => `<label for="al-${k}" class="jl" tabindex="0" aria-label="${t}" data-tip="${t}｜${JOBTIP[k]}">${ricon({ trade: 'gold', farm: 'food' }[k] || k, 26)}</label><input type="range" id="al-${k}" min="0" max="60" value="${n.alloc[k]}" data-alloc="${k}"><b>${Math.round(a[k] * 100)}%</b><small>${fmt(p * a[k])} 人・${out[k]}</small>`).join('') + `</div></div>`;
   h += `<h3>本國市場</h3><div class="card"><p class="muted" style="margin:0">在首都買賣資源，價格比海外港口差。</p>` + ['wood', 'ore', 'food'].map(r => `<div class="row sp" style="margin-top:6px"><span>${RNAME[r]}：買 ${homePrice(G.player, r, false).toFixed(2)}／賣 ${homePrice(G.player, r, true).toFixed(2)}</span><span class="row"><button class="alt" data-act="hbuy" data-id="${r}" ${n.res.gold < homePrice(G.player, r, false) * 100 ? 'disabled' : ''}>買100</button><button class="alt" data-act="hsell" data-id="${r}" ${n.res[r] < 100 ? 'disabled' : ''}>賣100</button></span></div>`).join('') + `</div>`;
   h += `<div class="btns"><button class="alt" data-act="advisor">顧問建議</button><button class="alt" data-act="slots">存檔／讀取</button><button class="alt" data-act="restart">重新開始</button></div>`;
   return h;
@@ -1679,7 +1693,8 @@ function pFleet() {
   <div class="stat">${sti('spd', st.spd)}${sti('atk', fmt(st.atk))}${sti('rng', st.rng)}${sti('troop', fmt(f.soldiers), `<i>／${st.troop}</i>`)}${sti('cargo', fmt(f.food), `<i>／${st.cargo}</i>`)}${sti('cons', st.cons, '<i>／回合</i>')}<span class="sti" style="grid-column:1/-1" data-tip="${STIP.hold}">${ricon('hold', 17)}<b>${goodsUsed(f)}</b><i>／${goodsCap(f)}</i>${goodsUsed(f) ? `<i>：${goodsText(f)}</i>` : ''}</span></div>
   ${heroSlotsHtml('fleet', f.id)}
   <p class="muted">續航：約 ${Math.floor(f.food / st.cons)} 回合，航程約 ${fmt(Math.floor(f.food / st.cons) * st.spd * 55)} 公里</p>
-  ${f.ships.map((s, i) => { const d = shipDef(s.type, G.player); return `<div style="margin:6px 0"><div class="row sp"><span>${d.name}</span><span class="muted">${fmt(s.hp)}／${d.hp}</span></div><div class="hp"><b style="width:${s.hp / d.hp * 100}%"></b></div></div>`; }).join('')}
+  ${f.ships.map((s, i) => { const d = shipDef(s.type, G.player), up = isCap ? upgradeInfo(s) : null; return `<div style="margin:6px 0"><div class="row sp"><span>${d.name}</span><span class="muted">${fmt(s.hp)}／${d.hp}</span></div><div class="hp"><b style="width:${s.hp / d.hp * 100}%"></b></div>${up ? `<div class="row sp upg"><span class="cost">升級為<b>${up.def.name}</b>：${up.lock ? `需造船廠 Lv${up.def.tier}` : costHtml(n, up.cost)}</span><button class="alt" data-act="shipUp" data-id="${i}" ${up.lock || !canPay(n, up.cost) ? 'disabled' : ''}>升級</button></div>` : ''}</div>`; }).join('')}
+  ${!isCap && f.ships.some(s => s.type !== 'flag') ? `<p class="muted" style="margin:4px 0 0">停泊在首都時可以把船升級成更高等級。</p>` : ''}
   <div class="btns">
    ${isCap ? `<button data-act="load" data-id="50">裝載士兵 +50</button><button data-act="load" data-id="999">裝滿士兵</button>` : `<p class="muted" style="flex-basis:100%;margin:0">裝載士兵要停泊在首都${port(n.cap).name}${here && here.owner === G.player ? '，或從殖民地駐軍裝載' : ''}。${f.path.length && f.path[f.path.length - 1] === port(n.cap).dock ? '艦隊正在返回首都。' : ''}</p>${f.path.length && f.path[f.path.length - 1] === port(n.cap).dock ? '' : `<button data-act="sail" data-id="${n.cap}">返回首都裝兵</button>`}`}
    ${here && here.owner === G.player && !isCap && here.garrison > 0 ? `<button data-act="loadCol">從駐軍裝載</button>` : ''}
@@ -1899,6 +1914,7 @@ document.addEventListener('click', e => {
     case 'loadCol': { const p = port(f.dock), st = fstat(f), k = Math.min(p.garrison, st.troop - f.soldiers); f.soldiers += k; p.garrison -= k; break; }
     case 'unload': { const p = port(f.dock); if (p.kind === 'cap') n.pop += f.soldiers; else p.garrison += f.soldiers; toast(`卸下士兵 ${f.soldiers}`); f.soldiers = 0; break; }
     case 'supply': { const st = fstat(f), k = Math.min(st.cargo - f.food, n.res.food); f.food += k; n.res.food -= k; break; }
+    case 'shipUp': { const s0 = f.ships[+id], up = s0 && upgradeInfo(s0); if (!up || up.lock || !canPay(n, up.cost)) return; pay(n, up.cost); const oldMax = shipDef(s0.type, G.player).hp; s0.type = up.to; s0.hp = Math.round(up.def.hp * Math.min(1, s0.hp / oldMax)); toast(`升級完成：${up.def.name}`); log(`🔧 ${f.name}的船升級為${up.def.name}`); break; }
     case 'repair': { const st = fstat(f), c = Math.round((st.mhp - st.hp) * 0.5); if (n.res.wood < c) { toast('木材不足'); return; } n.res.wood -= c; for (const s of f.ships) s.hp = shipDef(s.type, G.player).hp; break; }
     case 'split': { const s = f.ships.pop(), nf = makeFleet(G.player, f.cell, f.dock); nf.ships.push(s); const st = fstat(f); if (f.soldiers > st.troop) { nf.soldiers = f.soldiers - st.troop; f.soldiers = st.troop; } if (f.food > st.cargo) { nf.food = f.food - st.cargo; f.food = st.cargo; } if (f.goods) { nf.goods = {}; let over = goodsUsed(f) - goodsCap(f); for (const g of GK) { if (over <= 0) break; const k = Math.min(over, f.goods[g] || 0); f.goods[g] -= k; nf.goods[g] = k; over -= k; } trimGoods(nf); } toast(`拆出${nf.name}`); break; }
     case 'merge': { for (const o of G.fleets.filter(o => o !== f && o.owner === G.player && o.dock === f.dock)) { f.ships.push(...o.ships); f.soldiers += o.soldiers; f.food += o.food; if (o.goods) { f.goods = f.goods || {}; for (const g of GK) f.goods[g] = (f.goods[g] || 0) + (o.goods[g] || 0); } for (const oh of heroesFor('fleet', o.id)) G.heroes[oh.id].at = heroesFor('fleet', f.id).length < 3 ? { t: 'fleet', id: f.id } : null; o.ships = []; } trimGoods(f); cleanup(); break; }
@@ -2022,7 +2038,7 @@ async function renderSaves(auto) {
   $('whoami').textContent = who;
   const card = (m, src, cls, btns) => { const nid = NAT[m.nation] ? m.nation : 'portugal'; return `<div class="sv"><img src="img/${nid}_${m.gender === 'f' ? 'f' : 'm'}.webp" alt=""><div><span class="src ${cls}">${src}</span><br><b>${esc(m.cname || '無名船長')}</b>・${NAT[nid].name}・${dateStr(m.turn || 0)}<br><span class="muted">存於 ${esc(m.at || '')}</span></div><div class="acts">${btns}</div></div>`; };
   const local = [];
-  for (let i = 0; i <= SLOTS; i++) { const sl = readSlot(i); if (sl && sl.G) local.push(card(sl.meta || metaOf(sl.G), i === 0 ? '本機自動存檔' : `本機存檔 ${i}`, '', `<button data-act="slotLoad" data-id="${i}">繼續</button>${i > 0 || true ? `<button class="${ui.sDel === String(i) ? 'red' : 'alt'}" data-act="sDel" data-id="${i}">${ui.sDel === String(i) ? '確定刪除' : '刪除'}</button>` : ''}`)); }
+  if (!cloudOn()) for (let i = 0; i <= SLOTS; i++) { const sl = readSlot(i); if (sl && sl.G) local.push(card(sl.meta || metaOf(sl.G), i === 0 ? '本機自動存檔' : `本機存檔 ${i}`, '', `<button data-act="slotLoad" data-id="${i}">繼續</button>${i > 0 || true ? `<button class="${ui.sDel === String(i) ? 'red' : 'alt'}" data-act="sDel" data-id="${i}">${ui.sDel === String(i) ? '確定刪除' : '刪除'}</button>` : ''}`)); }
   const useCloud = (FB && FB.user) || (!FB && cloudState === 'on');
   let html = '';
   if (useCloud) html += `<div id="cloudList"><p class="svnone">正在讀取雲端存檔…</p></div>`;
@@ -2031,8 +2047,8 @@ async function renderSaves(auto) {
   let cloudCards = [];
   if (useCloud) {
     try {
-      const slots = FB ? ['auto', 'cloud1', 'cloud2', 'cloud3'] : ['cloud1', 'cloud2', 'cloud3'];
-      for (const sl of slots) { const d = await cGet(sl); if (d && d.meta) cloudCards.push(card(d.meta, sl === 'auto' ? '雲端自動備份' : `雲端 ${sl.slice(5)}`, 'cl', `<button data-act="${sl === 'auto' ? 'cLoadAuto' : 'cLoad'}" data-id="${sl.slice(5)}">繼續</button>`)); }
+      const slots = ['auto', 'cloud1', 'cloud2', 'cloud3'];
+      for (const sl of slots) { const d = await cGet(sl); if (d && d.meta) cloudCards.push(card(d.meta, sl === 'auto' ? '雲端自動存檔' : `雲端 ${sl.slice(5)}`, 'cl', `<button data-act="${sl === 'auto' ? 'cLoadAuto' : 'cLoad'}" data-id="${sl.slice(5)}">繼續</button>`)); }
       const cl = $('cloudList'); if (cl) cl.innerHTML = cloudCards.join('');
     } catch (e) { const cl = $('cloudList'); if (cl) cl.innerHTML = '<p class="svnone">無法讀取雲端存檔</p>'; }
   }
@@ -2061,7 +2077,7 @@ function enterGame(fresh) {
   const p = port(me().cap); cam.x = p.lon + 180; cam.y = LAT0 - p.lat; cam.s = Math.max(ch / 140, Math.min(10, Math.max(cw, ch) / 75)); clampCam();
   const hf = G.fleets.find(f => f.owner === G.player); if (hf) ui.fleet = hf.id;
   render(); draw(); questCheck(); hint('點選艦隊或港口開始冒險');
-  checkDaily(!fresh);
+  checkDaily(!fresh); cloudAuto(true);
   if (fresh) help();
 }
 window.addEventListener('resize', () => { if (G) resize(); });
