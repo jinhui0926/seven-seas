@@ -788,7 +788,7 @@ function endTurn() {
   cleanup(); discover(); randomEvents();
   for (const p of G.ports) if (p.sat) for (const g in p.sat) { p.sat[g] *= 0.85; if (Math.abs(p.sat[g]) < 1) delete p.sat[g]; }
   G.traded = {};
-  G.turn++; dcount('turns'); checkDaily(false);
+  G.turn++; dcount('turns'); checkDaily(false); cloudAuto();
   if (ui.fleet && !fleetById(ui.fleet)) ui.fleet = null;
   questCheck(); save();
   ui.anim = { t0: performance.now() };
@@ -1158,8 +1158,14 @@ async function unpackSave(code) {
   return JSON.parse(await new Response(ds).text());
 }
 function validSave(g) { return g && g.nations && g.ports && g.fleets && g.player && NAT[g.player]; }
+// GitHub 版：有 firebase-sync.js 時改用 Google 帳號（Firebase）
+const FB = window.FBX || null;
+function fbSync() { cloudState = !FB.ready ? 'wait' : FB.user ? 'on' : 'login'; cloudInfo = {}; rerenderSlots(); renderAcct(); }
+function renderAcct() { const el = $('acctBtn'); if (!el || !FB) return; el.classList.remove('hide'); el.textContent = FB.user ? `已登入：${FB.user.name || FB.user.email}` : '用 Google 登入'; }
+if (FB) { window.addEventListener('fbchange', fbSync); setTimeout(fbSync, 0); }
 (async () => {
   try {
+    if (FB) return;
     if (!window.claude || !claude.use) { cloudState = 'off'; return; }
     const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
     if (!db || !user) { cloudState = 'off'; return; }
@@ -1168,21 +1174,31 @@ function validSave(g) { return g && g.nations && g.ports && g.fleets && g.player
   } catch (e) { cloudState = 'off'; CLOUD = null; }
 })();
 const cloudDoc = i => CLOUD.db.doc(`data/users/${CLOUD.uid}/cloud${i}`);
+async function cGet(slot) { if (FB) return FB.load(slot); const s = await CLOUD.db.doc(`data/users/${CLOUD.uid}/${slot}`).get(); return s.exists ? s.data() : null; }
+async function cSet(slot, meta, data) { if (FB) return FB.save(slot, meta, data); return CLOUD.db.doc(`data/users/${CLOUD.uid}/${slot}`).set({ meta, data, v: 1 }); }
+let lastAuto = -1;
+async function cloudAuto() { // 登入 Google 時，每 5 回合自動存到雲端
+  if (!FB || !FB.user || !G || G.turn % 5 || G.turn === lastAuto) return; lastAuto = G.turn;
+  try { await cSet('auto', metaOf(G), await packSave()); } catch (e) { }
+}
 async function cloudRefresh() {
-  if (!CLOUD) return;
+  if (!CLOUD && !(FB && FB.user)) return;
   const t = setTimeout(() => { cloudInfo._err = '讀取逾時'; rerenderSlots(); }, 10000);
-  try { for (let i = 1; i <= CLOUD_SLOTS; i++) { const s = await cloudDoc(i).get(); cloudInfo[i] = s.exists ? s.data() : null; } cloudInfo._ok = true; cloudInfo._err = ''; }
+  try { for (let i = 1; i <= CLOUD_SLOTS; i++) cloudInfo[i] = await cGet('cloud' + i); if (FB) cloudInfo.auto = await cGet('auto'); cloudInfo._ok = true; cloudInfo._err = ''; }
   catch (e) { cloudInfo._err = '無法讀取雲端存檔'; }
   clearTimeout(t); rerenderSlots();
 }
 function rerenderSlots() { if (!$('modal').classList.contains('hide') && $('mbox').querySelector('[data-cloudbox]')) slotsModal(ui.slotsInGame); }
 function cloudHtml(inGame) {
-  let h = `<h3>雲端存檔（Claude 帳號）</h3><div class="card" data-cloudbox="1">`;
+  let h = `<h3>雲端存檔（${FB ? 'Google' : 'Claude'} 帳號）</h3><div class="card" data-cloudbox="1">`;
   if (cloudState === 'wait') return h + `<p class="muted" style="margin:0">正在連線…</p></div>`;
+  if (cloudState === 'login') return h + `<p class="muted" style="margin:0 0 8px">登入 Google 帳號後，存檔會存在雲端，換手機或電腦登入同一個帳號都能接著玩。</p><button data-act="fbLogin">用 Google 登入</button></div>`;
+  if (FB && FB.user) h += `<div class="row sp" style="margin-bottom:6px"><span class="muted">已登入：${esc(FB.user.email || FB.user.name)}</span><button class="alt" data-act="fbLogout">登出</button></div>`;
   if (cloudState === 'off') return h + `<p class="muted" style="margin:0">目前無法使用雲端存檔：需要登入 claude.ai，並且是這個頁面擁有者的組織成員或受邀者。可以改用下方的「存檔碼」在不同裝置之間搬移進度。</p></div>`;
   if (!cloudInfo._ok && !cloudInfo._err) { cloudRefresh(); return h + `<p class="muted" style="margin:0">正在讀取雲端存檔…</p></div>`; }
   if (cloudInfo._err) h += `<p style="color:var(--acc);margin:0 0 6px">${cloudInfo._err}</p>`;
-  h += `<p class="muted" style="margin:0 0 6px">登入同一個 Claude 帳號，在手機或電腦都能讀取。只有你自己看得到。</p>`;
+  h += `<p class="muted" style="margin:0 0 6px">登入同一個${FB ? ' Google ' : ' Claude '}帳號，在手機或電腦都能讀取。只有你自己看得到。${FB ? '登入期間每 5 回合會自動備份一次。' : ''}</p>`;
+  if (FB && cloudInfo.auto && cloudInfo.auto.meta) { const m = cloudInfo.auto.meta; h += `<div class="row sp" style="margin:6px 0"><span><span class="badge">雲端自動備份</span><br><b>${esc(m.cname || '')}</b>・${NAT[m.nation] ? NAT[m.nation].name : ''}・${dateStr(m.turn)}<br><span class="muted">存於 ${esc(m.at || '')}</span></span><button class="alt" data-act="cLoadAuto">讀取</button></div>`; }
   for (let i = 1; i <= CLOUD_SLOTS; i++) {
     const c = cloudInfo[i], m = c && c.meta;
     h += `<div class="row sp" style="margin:6px 0;border-top:1px dashed var(--line);padding-top:6px"><span><span class="badge">雲端 ${i}</span><br>${m ? `<b>${esc(m.cname || '')}</b>・${NAT[m.nation] ? NAT[m.nation].name : ''}・${dateStr(m.turn)}<br><span class="muted">存於 ${esc(m.at || '')}</span>` : '<span class="muted">（空）</span>'}</span><span class="row">${inGame ? `<button data-act="cSave" data-id="${i}">${m ? '覆蓋' : '存到雲端'}</button>` : ''}${m ? `<button class="alt" data-act="cLoad" data-id="${i}">讀取</button>` : ''}</span></div>`;
@@ -1190,12 +1206,12 @@ function cloudHtml(inGame) {
   return h + `</div>`;
 }
 async function cloudSave(i) {
-  try { const data = await packSave(); await cloudDoc(i).set({ meta: metaOf(G), data, v: 1 }); cloudInfo[i] = { meta: metaOf(G), data }; toast(`已存到雲端 ${i}`); }
+  try { const data = await packSave(); await cSet('cloud' + i, metaOf(G), data); cloudInfo[i] = { meta: metaOf(G), data }; toast(`已存到雲端 ${i}`); }
   catch (e) { toast('雲端存檔失敗，請稍後再試'); }
   rerenderSlots();
 }
 async function cloudLoad(i) {
-  try { const s = await cloudDoc(i).get(); if (!s.exists) { toast('這個雲端欄位是空的'); return; } const g = await unpackSave(s.data().data); if (!validSave(g)) throw 0; G = g; $('modal').classList.add('hide'); enterGame(false); toast(`已讀取雲端 ${i}`); }
+  try { const d = await cGet(typeof i === 'string' ? i : 'cloud' + i); if (!d) { toast('這個雲端欄位是空的'); return; } const g = await unpackSave(d.data); if (!validSave(g)) throw 0; G = g; $('modal').classList.add('hide'); enterGame(false); toast(typeof i === 'string' ? '已讀取雲端自動備份' : `已讀取雲端 ${i}`); }
   catch (e) { toast('讀取雲端存檔失敗'); }
 }
 async function exportCode() {
@@ -1789,6 +1805,10 @@ document.addEventListener('click', e => {
     case 'slots': cloudInfo = {}; slotsModal(!!G); return;
     case 'cSave': cloudSave(+id); return;
     case 'cLoad': cloudLoad(+id); return;
+    case 'cLoadAuto': cloudLoad('auto'); return;
+    case 'fbLogin': if (FB) FB.signIn().catch(er => toast('登入失敗：' + ((er && er.code) || '請再試一次'))); return;
+    case 'fbLogout': if (FB) FB.signOut(); return;
+    case 'acct': if (FB && FB.user) slotsModal(!!G); else if (FB) FB.signIn().catch(er => toast('登入失敗：' + ((er && er.code) || '請再試一次'))); return;
     case 'codeOut': exportCode(); return;
     case 'copyCode': { const t = $('codeOut'); t.select(); (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).then(() => toast('已複製存檔碼'), () => toast('請長按文字框手動複製')); return; }
     case 'codeIn': modal(`<h2>匯入存檔碼</h2><p class="muted">貼上從其他裝置匯出的存檔碼。讀取後會取代目前的進度（手動存檔欄位不受影響）。</p><textarea id="codeIn" rows="6" style="width:100%;font-size:13px" placeholder="貼上存檔碼"></textarea><div class="btns"><button data-act="codeLoad">讀取</button><button class="alt" data-act="slots">返回</button></div>`); return;
