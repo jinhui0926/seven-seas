@@ -101,6 +101,15 @@ const PORTS_RAW = [
   ['印加海岸', -77.15, -12.05, 'tribe', 3, 'gold', 'wood'], ['馬普切部落', -71.62, -33.04, 'tribe', 1, 'food', 'ore'], ['圖皮部落', -43.2, -22.9, 'tribe', 2, 'wood', 'ore'],
   ['巴伊亞', -38.5, -12.97, 'tribe', 2, 'wood', 'ore'], ['切薩皮克灣', -76.3, 37.0, 'tribe', 1, 'wood', 'ore'], ['萊納佩部落', -74.0, 40.65, 'tribe', 2, 'wood', 'ore'],
   ['紐芬蘭', -52.7, 47.56, 'tribe', 1, 'food', 'ore'], ['拉布拉他河', -58.4, -34.6, 'tribe', 1, 'food', 'ore'],
+  // 往亞洲航線補充港口
+  ['塞內加爾', -17.4, 14.7, 'tribe', 1, 'food', 'wood'], ['羅安達', 13.23, -8.8, 'tribe', 1, 'ore', 'food'], ['納塔爾', 31.0, -29.9, 'tribe', 1, 'food', 'wood'],
+  ['莫三比克島', 40.73, -15.03, 'city', 2, 'gold', 'food'], ['桑吉巴', 39.19, -6.16, 'city', 2, 'food', 'wood'], ['馬林迪', 40.12, -3.22, 'city', 2, 'food', 'ore'],
+  ['索科特拉', 53.9, 12.6, 'tribe', 1, 'food', 'wood'], ['澤拉', 43.47, 11.35, 'city', 1, 'gold', 'wood'], ['巴斯拉', 47.9, 30.4, 'city', 2, 'food', 'wood'],
+  ['第烏', 70.98, 20.71, 'city', 2, 'ore', 'food'], ['蘇拉特', 72.75, 21.1, 'city', 3, 'food', 'ore'], ['科欽', 76.26, 9.96, 'city', 2, 'food', 'ore'],
+  ['馬德拉斯', 80.28, 13.08, 'city', 2, 'food', 'wood'], ['吉大港', 91.8, 22.3, 'city', 2, 'food', 'ore'], ['沙廉', 96.25, 16.75, 'city', 1, 'wood', 'ore'],
+  ['亞齊', 95.32, 5.55, 'city', 2, 'food', 'wood'], ['阿瑜陀耶', 100.6, 13.6, 'city', 2, 'food', 'ore'], ['巨港', 104.75, -2.98, 'city', 1, 'food', 'ore'],
+  ['望加錫', 119.4, -5.13, 'city', 1, 'food', 'wood'], ['帝汶', 124.0, -10.2, 'tribe', 1, 'wood', 'ore'], ['占城', 109.2, 13.8, 'city', 1, 'wood', 'ore'],
+  ['會安', 108.33, 15.88, 'city', 2, 'food', 'ore'], ['寧波', 121.55, 29.87, 'city', 2, 'ore', 'food'], ['長崎', 129.87, 32.75, 'city', 2, 'gold', 'food'],
 ];
 const PRICE = { wood: 1.2, ore: 2, food: 1 };
 const DIFF = {
@@ -884,17 +893,45 @@ function aiTurn(n) {
   aiHeroes(n);
   // 5. 外交
   const P = G.player;
-  if (!atWar(n.id, P) && G.turn > D.warTurn && strength(n.id) > strength(P) * D.warRatio && Math.random() < 0.03 * D.aggr) {
-    G.rel[relKey(n.id, P)] = 'war'; G.warStart = G.warStart || {}; G.warStart[relKey(n.id, P)] = G.turn;
-    log(`⚔ ${NAT[n.id].name}向我國宣戰！`); ui.reports.push({ title: '宣戰！', rep: [`${NAT[n.id].name}向${NAT[P].name}宣戰了。注意保護殖民地與航線。`] });
-  }
+  aiAttitude(n, D);
+
   if (D.aggr > 0 && Math.random() < 0.008 * D.aggr) { // AI 之間偶有戰爭
     const o = NIDS.filter(x => x !== n.id && x !== P && !atWar(n.id, x));
     const t = o[Math.floor(Math.random() * o.length)];
     if (t && strength(n.id) > strength(t) * 1.2) { G.rel[relKey(n.id, t)] = 'war'; log(`📰 ${NAT[n.id].name}向${NAT[t].name}宣戰`); }
   }
   for (const o of NIDS) if (o !== P && o !== n.id && atWar(n.id, o) && Math.random() < 0.04) { G.rel[relKey(n.id, o)] = 'peace'; log(`📰 ${NAT[n.id].name}與${NAT[o].name}停戰`); }
-  if (atWar(n.id, P) && strength(n.id) < strength(P) * 0.6 && Math.random() < 0.15) ui.offers.push(n.id);
+}
+/* 對我國的態度（−100 敵視 ～ 100 友好）：決定主動宣戰或求和 */
+const ATT_BASE = { easy: 30, normal: 12, hard: -5 };
+function attOf(id) { G.att = G.att || {}; if (G.att[id] == null) G.att[id] = ATT_BASE[G.diff] ?? 12; return G.att[id]; }
+function attLabel(a) { return a >= 50 ? ['友好', '#2e7d4f'] : a >= 15 ? ['和睦', '#5a9a62'] : a > -15 ? ['中立', '#8a7a5a'] : a > -45 ? ['冷淡', '#c0792a'] : ['敵視', '#c0392b']; }
+function aiAttitude(n, D) {
+  const P = G.player, id = n.id, war = atWar(id, P), sR = strength(id) / Math.max(1, strength(P));
+  let a = attOf(id), why = null;
+  a += ((ATT_BASE[G.diff] ?? 12) - a) * 0.02; // 慢慢回到本性
+  a += 0.6 * G.ports.filter(p => p.owner === id && p.posts.includes(P)).length; // 我在對方港口設貿易站：互利
+  a -= 0.12 * Math.max(0, G.ports.filter(p => p.owner === P && p.kind !== 'cap').length - 2); // 殖民地太多：遭忌
+  if (NIDS.some(o => o !== P && o !== id && atWar(o, P) && atWar(o, id))) a += 0.8; // 共同敵人
+  if (!war && sR > 1.2) a -= 0.8 * Math.max(0.3, D.aggr); // 自認更強：野心
+  if (war) a += 1.2 + (sR < 0.8 ? 2 : 0); // 戰爭疲乏
+  if (!war && Math.random() < 0.045) { // 外交事件
+    const ev = Math.random() < 0.6 ? [[-rnd(14, 28), '邊境船隻爆發衝突'], [-rnd(10, 22), '雙方商人爭奪貿易權'], [-rnd(15, 30), '傳言我國支持對方的叛亂'], [-rnd(12, 24), '我國商船被指控走私']] : [[rnd(8, 15), '兩國王室聯姻'], [rnd(6, 12), '我國救援了對方的遇難船隻'], [rnd(6, 12), '雙方簽訂通商條約']];
+    const [d, t] = ev[Math.floor(Math.random() * ev.length)]; a += d; why = `${t}（${NAT[id].name}態度 ${d > 0 ? '+' : ''}${Math.round(d)}）`; log(`📜 ${why}`);
+  }
+  a = Math.max(-100, Math.min(100, a)); G.att[id] = a;
+  const ag = Math.max(0.35, D.aggr);
+  if (!war && G.turn > 12 && a < -25 && Math.random() < (-a - 25) / 260 * ag * Math.min(2, Math.max(0.4, sR))) {
+    G.rel[relKey(id, P)] = 'war'; G.warStart = G.warStart || {}; G.warStart[relKey(id, P)] = G.turn; G.att[id] = Math.min(a, -55);
+    log(`⚔ ${NAT[id].name}向我國宣戰！`); ui.reports.push({ title: '宣戰！', rep: [`${NAT[id].name}向${NAT[P].name}宣戰了！`, why ? `導火線：${why}` : `對方對我國的態度已經${attLabel(a)[0]}很久了。`, '注意保護殖民地與航線。可在「外交」頁提議停戰，或送禮改善關係。'] });
+  } else if (war) {
+    G.warStart = G.warStart || {}; if (G.warStart[relKey(id, P)] == null) G.warStart[relKey(id, P)] = G.turn;
+    const dur = G.turn - G.warStart[relKey(id, P)];
+    if (dur >= 5 && (a > -20 || sR < 0.6) && Math.random() < 0.2) {
+      const gold = sR < 0.75 ? Math.round(150 + 250 * (1 - sR)) : sR > 1.4 ? -Math.round(150 + 120 * Math.min(2, sR - 1)) : 0;
+      ui.offers.push({ id, gold });
+    }
+  }
 }
 
 function endTurn() {
@@ -927,7 +964,9 @@ function showQueued() {
     if (r.choice === 'pirate') { if (!fleetById(r.fid)) return showQueued(); modal(`<h2>${esc(r.title)}</h2>${r.rep.map(l => `<p>${esc(l)}</p>`).join('')}<div class="btns"><button data-act="pirPay" data-id="${r.fid}" data-toll="${r.toll}" ${me().res.gold < r.toll ? 'disabled' : ''}>付 ${fmt(r.toll)} 金放行</button><button class="red" data-act="pirFight" data-id="${r.fid}">開砲迎戰</button></div>`); return; }
     if (r.tl) { battleModal(r.title, r.rep, r.tl); return; }
     modal(`<h2>${esc(r.title)}</h2>${r.rep.map(l => `<p>${esc(l)}</p>`).join('')}<div class="btns"><button data-act="closeModal">繼續</button></div>`); return; }
-  if (ui.offers && ui.offers.length) { const id = ui.offers.shift(); modal(`<h2>${NAT[id].name}提議停戰</h2><p>對方的戰況不利，希望與我國停戰。</p><div class="btns"><button data-act="acceptPeace" data-id="${id}">接受停戰</button><button class="alt" data-act="closeModal">拒絕</button></div>`); }
+  if (ui.offers && ui.offers.length) { let o = ui.offers.shift(); if (typeof o === 'string') o = { id: o, gold: 0 }; const id = o.id, g = o.gold;
+    const txt = g > 0 ? `對方戰況不利，願意支付賠款 <b>${fmt(g)} 金</b> 換取停戰。` : g < 0 ? `對方自認佔上風，要求我國支付 <b>${fmt(-g)} 金</b> 才肯停戰。` : '雙方都打累了，對方希望停戰。';
+    modal(`<h2>${NAT[id].name}提議停戰</h2><div class="row">${portrait(id, 'm', 64)}<p>${txt}</p></div><div class="btns"><button data-act="acceptPeace" data-id="${id}|${g}" ${g < 0 && me().res.gold < -g ? 'disabled' : ''}>接受${g < 0 ? `（付 ${fmt(-g)} 金）` : g > 0 ? `（收 ${fmt(g)} 金）` : ''}</button><button class="alt" data-act="rejectPeace" data-id="${id}">拒絕</button></div>`); }
 }
 
 
@@ -2038,7 +2077,7 @@ function goodsHtml(f, p) {
   const best = (g, sp) => { let b = null; for (const q of known) { const v = goodPrice(q, g, true, G.player) * tb; if (!b || v > b.v) b = { q, v }; } return !b ? null : b.v <= sp ? 'here' : b; };
   for (const g of list) {
     const can = k.make.includes(g), have = (f.goods && f.goods[g]) || 0, bp = goodPrice(p, g, false, G.player), sp = goodPrice(p, g, true, G.player) * (1 + hb(f, 'trade'));
-    h += `<tr><td>${goodTag(g)}</td><td>${can ? fmt(bp) : '—'}</td><td class="${k.want.includes(g) ? 'hi' : ''}">${fmt(sp)}</td><td>${have || ''}</td><td class="gb">${can ? `<button class="alt" data-act="gbuy" data-id="${g}" ${used >= cap || n.res.gold < bp ? 'disabled' : ''}>買10</button>` : ''}${have ? `<button class="alt" data-act="gsell" data-id="${g}">賣10</button><button class="alt" data-act="gsellall" data-id="${g}">全賣</button>` : ''}</td></td></tr>${(() => { const b = best(g, sp); return b && b !== 'here' ? `<tr class="gbrow"><td colspan="5"><button class="alt" data-act="sail" data-id="${b.q.id}">⛵ 最高賣價：${esc(b.q.name)} <b>${fmt(b.v)}</b>（+${Math.round((b.v / sp - 1) * 100)}%）前往</button></td></tr>` : b === 'here' ? `<tr class="gbrow"><td colspan="5" class="muted">這裡就是已知港口中賣價最高的</td></tr>` : ''; })()}`;
+    h += `<tr><td>${goodTag(g)}</td><td>${can ? fmt(bp) : '—'}</td><td class="${k.want.includes(g) ? 'hi' : ''}">${fmt(sp)}</td><td>${have || ''}</td><td class="gb">${can ? `<button class="alt" data-act="gbuy" data-id="${g}" ${used >= cap || n.res.gold < bp ? 'disabled' : ''}>買10</button><button class="alt" data-act="gbuyall" data-id="${g}" ${used >= cap || n.res.gold < bp ? 'disabled' : ''}>全買</button>` : ''}${have ? `<button class="alt" data-act="gsell" data-id="${g}">賣10</button><button class="alt" data-act="gsellall" data-id="${g}">全賣</button>` : ''}</td></td></tr>${(() => { const b = best(g, sp); return b && b !== 'here' ? `<tr class="gbrow"><td colspan="5"><button class="alt" data-act="sail" data-id="${b.q.id}">⛵ 最高賣價：${esc(b.q.name)} <b>${fmt(b.v)}</b>（+${Math.round((b.v / sp - 1) * 100)}%）前往</button></td></tr>` : b === 'here' ? `<tr class="gbrow"><td colspan="5" class="muted">這裡就是已知港口中賣價最高的</td></tr>` : ''; })()}`;
   }
   return h + `</table><p class="muted" style="margin:6px 0 0">同一港口連續買賣，價格會變動，幾個回合後恢復。</p></div>`;
 }
@@ -2068,8 +2107,8 @@ function pDiplo() {
   for (const id of NIDS) {
     if (id === G.player) continue;
     const war = atWar(G.player, id), cols = G.ports.filter(p => p.owner === id && p.kind !== 'cap').length;
-    h += `<div class="card"><div class="row sp"><div class="row">${portrait(id, 'm', 52)}<div><b>${NAT[id].name}</b><br><span class="muted">殖民地 ${cols}・國力 ${fmt(strength(id))}</span></div></div>
-    ${war ? `<span class="row"><span class="badge" style="background:var(--acc);color:#fff">交戰中</span><button class="alt" data-act="peace" data-id="${id}">提議停戰</button></span>` : `<span class="row"><span class="badge">和平</span><button class="red" data-act="war" data-id="${id}">宣戰</button></span>`}</div></div>`;
+    h += `<div class="card"><div class="row sp"><div class="row">${portrait(id, 'm', 52)}<div><b>${NAT[id].name}</b><br><span class="muted">殖民地 ${cols}・國力 ${fmt(strength(id))}</span><br>${(() => { const a = attOf(id), [l, c] = attLabel(a); return `<span class="attb" data-tip="對我國的態度｜${Math.round(a)}（−100 ～ 100）。低於 −25 時可能主動宣戰；交戰久了或對方吃虧會求和。送禮、在對方港口設貿易站、共同敵人會讓態度變好；殖民地擴張太快會遭忌。"><i style="width:${(a + 100) / 2}%;background:${c}"></i></span> <b style="color:${c};font-size:13px">${l}</b>`; })()}</div></div>
+    ${war ? `<span class="row"><span class="badge" style="background:var(--acc);color:#fff">交戰中</span><button class="alt" data-act="peace" data-id="${id}">提議停戰</button><button class="alt" data-act="gift" data-id="${id}" ${me().res.gold < 300 ? 'disabled' : ''}>送禮 300 金</button></span>` : `<span class="row"><span class="badge">和平</span><button class="red" data-act="war" data-id="${id}">宣戰</button><button class="alt" data-act="gift" data-id="${id}" ${me().res.gold < 300 ? 'disabled' : ''}>送禮 300 金</button></span>`}</div></div>`;
   }
   h += `<p class="muted">我國國力：${fmt(strength(G.player))}</p>`;
   return h;
@@ -2160,11 +2199,11 @@ document.addEventListener('click', e => {
       if (r.tl) battleModal(`進攻${p.name}`, r.rep, r.tl); else modal(`<h2>${r.win ? '勝利！' : '進攻失敗'}</h2>${r.rep.map(l => `<p>${esc(l)}</p>`).join('')}<div class="btns"><button data-act="closeModal">繼續</button></div>`);
       break;
     }
-    case 'gbuy': case 'gsell': case 'gsellall': {
+    case 'gbuy': case 'gbuyall': case 'gsell': case 'gsellall': {
       const p = port(ui.port), fl = (f && f.dock === p.id) ? f : G.fleets.find(x => x.owner === G.player && x.dock === p.id);
-      const r = tradeGood(fl, p, id, act === 'gsellall' ? 9999 : 10, act !== 'gbuy');
-      if (!r.k) { toast(act === 'gbuy' ? '金錢不足或貨艙已滿' : '沒有這項貨物'); return; }
-      toast(`${act === 'gbuy' ? '買進' : '賣出'} ${GOODS[id][0]} ${r.k} 箱，${act === 'gbuy' ? '花費' : '收入'} ${fmt(r.total)} 金`); G.st.trade = 1; dcount('trade'); break;
+      const buy = act === 'gbuy' || act === 'gbuyall', r = tradeGood(fl, p, id, act === 'gsellall' || act === 'gbuyall' ? 9999 : 10, !buy);
+      if (!r.k) { toast(buy ? '金錢不足或貨艙已滿' : '沒有這項貨物'); return; }
+      toast(`${buy ? '買進' : '賣出'} ${GOODS[id][0]} ${r.k} 箱，${buy ? '花費' : '收入'} ${fmt(r.total)} 金`); G.st.trade = 1; dcount('trade'); break;
     }
     case 'pirPay': { n.res.gold -= +b.dataset.toll; log(`💰 付給海盜 ${fmt(+b.dataset.toll)} 金`); closeModal(); break; }
     case 'pirFight': { const fl = fleetById(+id); if (!fl) { closeModal(); return; } const r = pirateFight(fl); cleanup(); if (!fleetById(ui.fleet)) ui.fleet = null; battleModal('迎戰海盜', r.rep, r.tl); break; }
@@ -2173,9 +2212,12 @@ document.addEventListener('click', e => {
     case 'fortUp': { const p = port(ui.port), c = fortCost(p); if (!canPay(n, c) || (p.fort || 0) >= 3) return; pay(n, c); p.fort = (p.fort || 0) + 1; toast(`${p.name}砲台升到 Lv${p.fort}`); break; }
     case 'focusPort': { const p = port(+id); ui.port = p.id; ui.tab = 'port'; cam.x = p.lon + 180; cam.y = LAT0 - p.lat; cam.s = Math.max(cam.s, 6); clampCam(); break; }
     case 'hire': case 'hireCap': case 'hireTicket': { const x = HD[id], c = heroCost(x); if (act === 'hireTicket') { if (!G.tickets) return; G.tickets--; } else { if (n.res.gold < c) return; n.res.gold -= c; } recruitHero(id, G.player); log(`⭐ 招募英雄${x.name}`); toast(`${x.name}加入了你的麾下！到「英雄」頁派他指揮艦隊或鎮守港口`); break; }
-    case 'war': G.rel[relKey(G.player, id)] = 'war'; log(`⚔ 我國向${NAT[id].name}宣戰`); toast(`向${NAT[id].name}宣戰！`); break;
-    case 'peace': { const ok = strength(id) < strength(G.player) * 0.9 || Math.random() < 0.3; if (ok) { G.rel[relKey(G.player, id)] = 'peace'; log(`🕊 與${NAT[id].name}停戰`); toast(`${NAT[id].name}接受停戰`); } else toast(`${NAT[id].name}拒絕停戰`); break; }
-    case 'acceptPeace': G.rel[relKey(G.player, id)] = 'peace'; log(`🕊 與${NAT[id].name}停戰`); closeModal(); break;
+    case 'war': G.att = G.att || {}; G.att[id] = -70; for (const o of NIDS) if (o !== id && o !== G.player) G.att[o] = attOf(o) - 5; G.warStart = G.warStart || {}; G.warStart[relKey(G.player, id)] = G.turn; G.rel[relKey(G.player, id)] = 'war'; log(`⚔ 我國向${NAT[id].name}宣戰`); toast(`向${NAT[id].name}宣戰！`); break;
+    case 'gift': { const c = 300; if (n.res.gold < c) { toast('金錢不足'); return; } n.res.gold -= c; G.att[id] = Math.min(100, attOf(id) + 12); log(`🎁 送禮給${NAT[id].name}（態度 +12）`); toast(`${NAT[id].name}收下禮物，態度改善`); break; }
+    case 'rejectPeace': G.att[id] = attOf(id) - 8; closeModal(); break;
+    case 'peace': { const ok = attOf(id) > -25 ? Math.random() < 0.75 : strength(id) < strength(G.player) * 0.9 || Math.random() < 0.25; if (ok) { G.rel[relKey(G.player, id)] = 'peace'; G.att[id] = Math.max(attOf(id), 0) + 5; log(`🕊 與${NAT[id].name}停戰`); toast(`${NAT[id].name}接受停戰`); } else toast(`${NAT[id].name}拒絕停戰`); break; }
+    case 'acceptPeace': { const [pid, gs] = id.split('|'), g = +gs || 0; if (g < 0 && n.res.gold < -g) return; n.res.gold += g; G.rel[relKey(G.player, pid)] = 'peace'; G.att[pid] = Math.max(attOf(pid), 0) + 10; log(`🕊 與${NAT[pid].name}停戰${g ? `（${g > 0 ? '收到賠款' : '支付'} ${fmt(Math.abs(g))} 金）` : ''}`); closeModal(); break; }
+    case 'acceptPeace_old': G.rel[relKey(G.player, id)] = 'peace'; log(`🕊 與${NAT[id].name}停戰`); closeModal(); break;
     default: return;
   }
   questCheck(); save(); render(); draw();
@@ -2294,6 +2336,8 @@ function enterGame(fresh) {
   ui = { tab: 'home', fleet: null, port: null, anim: null, reports: [], offers: [] };
   G.st = G.st || {}; G.q = G.q || 0; PGC.clear();
   if (!G.ports.some(p => p.kind === 'lair')) addLairs();
+  { const have = new Set(G.ports.map(p => p.name)); for (const [name, lon, lat, kind, size, spec, need] of PORTS_RAW) if (!have.has(name)) { const md = kind === 'city' ? 120 + size * 140 : 50 + size * 70, p = { id: G.ports.length, name, lon, lat, kind, size, owner: null, garrison: 0, def: md, maxDef: md, spec, need, posts: [] }; p.dock = nearestSea(lon, lat); G.ports.push(p); } }
+  G.att = G.att || {};
   if (!G.heroes) initHeroes();
   $('setup').classList.add('hide'); $('game').classList.remove('hide');
   resize();
