@@ -444,6 +444,27 @@ function portPrice(p, r, sell, nid) {
   const fee = 0.15 * (NAT[nid].bonus.fee || 1);
   return sell ? v * (1 - fee) : v * (1 + fee);
 }
+function markets() { // 本國＋所有我方艦隊靠岸、可交易的港口
+  const n = me(), out = [{ id: 'home', name: `本國・${NAT[G.player].capital}`, buy: r => homePrice(G.player, r, false), sell: r => homePrice(G.player, r, true), left: Infinity }];
+  const seen = new Set();
+  for (const f of G.fleets) { if (f.owner !== G.player || f.dock == null || seen.has(f.dock)) continue; const p = port(f.dock); seen.add(p.id);
+    if (p.kind === 'lair' || p.owner === G.player || (p.owner && atWar(G.player, p.owner))) continue;
+    out.push({ id: p.id, name: p.name, buy: r => portPrice(p, r, false, G.player), sell: r => portPrice(p, r, true, G.player), left: 600 - (G.traded[p.id] || 0) }); }
+  return out;
+}
+function resMarketHtml(focus) {
+  const n = me(), M = markets();
+  let h = `<div class="card mkt"><p class="muted" style="margin:0 0 4px">一次比較本國與所有靠岸港口的價格（每次 100 單位）。<b class="okc">綠色</b>是最划算的地方。港口每回合限量 600。</p>`;
+  for (const r of ['wood', 'ore', 'food']) {
+    const bMin = Math.min(...M.map(m => m.buy(r))), sMax = Math.max(...M.map(m => m.sell(r)));
+    h += `<div class="mkr"><div class="mkh">${ricon(r, 22)} <b>${RNAME[r]}</b> <span class="muted">持有 ${fmt(n.res[r])}</span></div>` + M.map(m => {
+      const b = m.buy(r), sl = m.sell(r), lim = m.left < 100, cb = M.length > 1 && b <= bMin + 1e-9, cs = M.length > 1 && sl >= sMax - 1e-9;
+      return `<div class="mkl${m.id == focus ? ' here' : ''}"><span class="mkn">${esc(m.name)}${m.left !== Infinity ? `<small class="muted">額度 ${Math.max(0, m.left)}</small>` : ''}</span><span class="mkp${cb ? ' best' : ''}">買 ${b.toFixed(2)}</span><span class="mkp${cs ? ' best' : ''}">賣 ${sl.toFixed(2)}</span><span class="row"><button class="alt" data-act="mkt" data-id="buy|${r}|${m.id}" ${lim || n.res.gold < b * 100 ? 'disabled' : ''}>買100</button><button class="alt" data-act="mkt" data-id="sell|${r}|${m.id}" ${lim || n.res[r] < 100 ? 'disabled' : ''}>賣100</button></span></div>`;
+    }).join('') + `</div>`;
+  }
+  if (M.length === 1) h += `<p class="muted" style="margin:6px 0 0">目前沒有艦隊停在可交易的港口。派艦隊靠岸後，這裡會出現該港的價格一起比較。</p>`;
+  return h + `</div>`;
+}
 function homePrice(nid, r, sell) { const fee = NAT[nid].bonus.fee || 1; return sell ? PRICE[r] * (1 - 0.45 * fee) : PRICE[r] * (1 + 0.5 * fee); }
 function portIncome(p, owner) {
   const B = NAT[owner].bonus, h = G && G.heroes && p.owner === owner ? portHero(p) : null;
@@ -1444,7 +1465,7 @@ async function exportCode() {
 /* ================= 顧問指導 ================= */
 const GUIDES = {
   money: ['怎麼賺錢', ['人口分配提高「市場貿易」比例，並升級市場（每級 +25%）。', '派艦隊到中立港口「建立貿易站」，之後每回合自動入帳。', '跑商品貿易：在「港口」頁看貿易行情，到產地低價買進，運到高價收購的港口賣出。', '佔領殖民地，每回合有固定金錢與資源收入；派商才高的英雄鎮守收入更多。', '攻打海盜船隊與巢穴，可以拿到大筆戰利品。']],
-  res: ['怎麼取得木材、礦石', ['人口分配提高「伐木」「採礦」比例，並升級伐木場、礦場（每級 +25%）。', '在「本國」的本國市場直接用金錢購買（價格較高但方便）。', '到「便宜資源」是木材或礦石的港口，用資源交易買進。', '佔領殖民地：每個殖民地每回合產出一種資源。', '打敗海盜也會得到木材與礦石。']],
+  res: ['怎麼取得木材、礦石', ['人口分配提高「伐木」「採礦」比例，並升級伐木場、礦場（每級 +25%）。', '在「本國」的資源市場直接用金錢購買（價格較高但方便）。', '到「便宜資源」是木材或礦石的港口，用資源交易買進。', '佔領殖民地：每個殖民地每回合產出一種資源。', '打敗海盜也會得到木材與礦石。']],
   pop: ['怎麼提升人口', ['人口只在食物為正數時成長，先確認食物每回合是「+」。', '提高「種田畜牧」比例或升級農場牧場，讓食物有盈餘。', '人口快到上限時升級「民居」（每級上限 +900）。', '大明的人口成長 +20%，選大明人口最容易壯大。', '避免把太多人裝上船當士兵，出海的士兵不算在本國人口裡。']],
   war: ['怎麼打海盜與佔領港口', ['在首都的「艦隊」頁裝滿士兵、補滿糧食。', '選取艦隊後點地圖上的海盜船即可攔截，靠近時自動開戰。', '射程較遠的船會先開砲：英格蘭射程 +1，蓋倫戰艦射程 3。', '佔領港口看「守軍戰力」，我方士兵戰力最好超過 1.5 倍。', '派武力高或有「接舷與登陸戰力」技能的英雄指揮艦隊。']],
   hero: ['英雄怎麼用', ['在「英雄」頁的首都酒館招募本國英雄，或到港口酒館找流浪英雄。', '打敗海盜有機會說服海盜英雄加入；每日登入累積 3 天也會送一位英雄。', '英雄指揮艦隊：發揮技能，武力提高接舷戰力。', '英雄鎮守港口：商才提高收入、治理提高資源、武力提高防禦。']],
@@ -1458,7 +1479,7 @@ function advice() {
     const next = BKEYS.filter(k => n.bld[k] < BLD[k].max && (k === 'city' || n.bld[k] < n.bld.city));
     const pick = next.find(k => k === 'yard' && n.bld.yard < 2) || next.find(k => k === 'market') || (next.length <= 1 ? 'city' : next[0]);
     if (pick) { const c = buildCost(n, pick), miss = Object.keys(c).filter(r => n.res[r] < c[r]).map(r => RNAME[r]);
-      add(`升級${BLD[pick].name}`, miss.length ? `還缺${miss.join('、')}。可以調整人口分配，或在本國市場購買。` : `資源足夠，現在就能開始（${costHtml(n, c)}）。`, 'tab', 'build', '前往建設'); }
+      add(`升級${BLD[pick].name}`, miss.length ? `還缺${miss.join('、')}。可以調整人口分配，或在本國頁的資源市場購買。` : `資源足夠，現在就能開始（${costHtml(n, c)}）。`, 'tab', 'build', '前往建設'); }
   }
   if (!n.shipQ.length && G.fleets.filter(f => f.owner === G.player).reduce((t, f) => t + f.ships.length, 0) < 4) add('擴充艦隊', '船少的時候很難遠航或打海盜，到造船廠多造幾艘。', 'tab', 'yard', '前往造船廠');
   const idle = G.fleets.find(f => f.owner === G.player && f.dock === n.cap && !f.path.length);
@@ -1839,7 +1860,7 @@ function pHome() {
   const out = { trade: `+${fmt(p * a.trade / 100 * 15 * (1 + 0.25 * (n.bld.market - 1)) * (N.bonus.trade || 1))} 金`, wood: `+${fmt(p * a.wood / 100 * 20 * (1 + 0.25 * (n.bld.lumber - 1)))} 木`, ore: `+${fmt(p * a.ore / 100 * 12 * (1 + 0.25 * (n.bld.mine - 1)))} 礦`, farm: `+${fmt(p * a.farm / 100 * 20 * (1 + 0.25 * (n.bld.farm - 1)))} 糧（全國消耗 ${fmt(p * 0.06)}）`, mil: `駐軍 ${fmt(garrison(n))}，戰力倍率 ×${sMult(n).toFixed(2)}` };
   let h = `<div class="row">${portrait(G.player, G.gender, 96)}<div><h2>${N.name}・${N.capital}</h2><div class="muted">${N.fleet}｜${N.perk}</div></div></div>`;
   h += `<h3>人口分配</h3><div class="card"><div class="alloc">` + JOBS.map(([k, t]) => `<label for="al-${k}" class="jl" tabindex="0" aria-label="${t}" data-tip="${t}｜${JOBTIP[k]}">${ricon({ trade: 'gold', farm: 'food' }[k] || k, 26)}</label><input type="range" id="al-${k}" min="0" max="60" value="${n.alloc[k]}" data-alloc="${k}"><b>${Math.round(a[k] * 100)}%</b><small>${fmt(p * a[k])} 人・${out[k]}</small>`).join('') + `</div></div>`;
-  h += `<h3>本國市場</h3><div class="card"><p class="muted" style="margin:0">在首都買賣資源，價格比海外港口差。</p>` + ['wood', 'ore', 'food'].map(r => `<div class="row sp" style="margin-top:6px"><span>${RNAME[r]}：買 ${homePrice(G.player, r, false).toFixed(2)}／賣 ${homePrice(G.player, r, true).toFixed(2)}</span><span class="row"><button class="alt" data-act="hbuy" data-id="${r}" ${n.res.gold < homePrice(G.player, r, false) * 100 ? 'disabled' : ''}>買100</button><button class="alt" data-act="hsell" data-id="${r}" ${n.res[r] < 100 ? 'disabled' : ''}>賣100</button></span></div>`).join('') + `</div>`;
+  h += `<h3>資源市場</h3>` + resMarketHtml();
   h += `<div class="btns"><button class="alt" data-act="advisor">顧問建議</button><button class="alt" data-act="slots">存檔／讀取</button><button class="alt" data-act="restart">重新開始</button></div>`;
   return h;
 }
@@ -1958,8 +1979,7 @@ function pPort() {
   if (!hostile) h += goodsHtml(f, p);
   if (p.owner !== G.player && !hostile) {
     const used = G.traded[p.id] || 0, left = 600 - used;
-    h += `<div class="card"><b>資源交易</b> <span class="muted">（本回合剩餘額度 ${left}）</span>` + ['wood', 'ore', 'food'].map(r => `<div class="row sp" style="margin-top:6px"><span>${RNAME[r]}：買 ${portPrice(p, r, false, G.player).toFixed(2)}／賣 ${portPrice(p, r, true, G.player).toFixed(2)}</span><span class="row"><button class="alt" data-act="buy" data-id="${r}" ${left < 100 ? 'disabled' : ''}>買100</button><button class="alt" data-act="sell" data-id="${r}" ${left < 100 || n.res[r] < 100 ? 'disabled' : ''}>賣100</button></span></div>`).join('') +
-      `<div class="btns"><button class="alt" data-act="buyFood">購買船上補給（${fmt(portPrice(p, 'food', false, G.player) * 100)} 金／100）</button></div></div>`;
+    h += `<h3>資源市場</h3>` + resMarketHtml(p.id) + `<div class="btns"><button class="alt" data-act="buyFood">購買${f.name}船上補給（${fmt(portPrice(p, 'food', false, G.player) * 100)} 金／100）</button></div>`;
     if (!p.posts.includes(G.player)) h += `<div class="card"><div class="row sp"><span><b>建立貿易站</b><br><span class="muted">每回合 +${postIncome(p, G.player)} 金</span></span><button data-act="post" ${n.res.gold < 250 * p.size ? 'disabled' : ''}>${fmt(250 * p.size)} 金</button></div></div>`;
   }
   if (p.owner !== G.player) {
@@ -2125,6 +2145,10 @@ document.addEventListener('click', e => {
       if (act === 'buy') { if (n.res.gold < pr) { toast('金錢不足'); return; } n.res.gold -= pr; n.res[id] += 100; } else { n.res[id] -= 100; n.res.gold += pr; }
       G.traded[p.id] = (G.traded[p.id] || 0) + 100; break;
     }
+    case 'mkt': { const [a, r, mid] = id.split('|'), m = markets().find(m => String(m.id) === mid); if (!m || m.left < 100) return;
+      if (a === 'buy') { const c = m.buy(r) * 100; if (n.res.gold < c) { toast('金錢不足'); return; } n.res.gold -= c; n.res[r] += 100; }
+      else { if (n.res[r] < 100) return; n.res[r] -= 100; n.res.gold += m.sell(r) * 100; }
+      if (mid !== 'home') G.traded[+mid] = (G.traded[+mid] || 0) + 100; break; }
     case 'hbuy': { const c = homePrice(G.player, id, false) * 100; if (n.res.gold < c) return; n.res.gold -= c; n.res[id] += 100; break; }
     case 'hsell': { if (n.res[id] < 100) return; n.res[id] -= 100; n.res.gold += homePrice(G.player, id, true) * 100; break; }
     case 'buyFood': { const p = port(ui.port), fl = G.fleets.find(x => x.owner === G.player && x.dock === p.id && (x === f || true)), st = fstat(fl), k = Math.min(100, st.cargo - fl.food), pr = portPrice(p, 'food', false, G.player) * k; if (k <= 0) { toast('船艙糧食已滿'); return; } if (n.res.gold < pr) { toast('金錢不足'); return; } n.res.gold -= pr; fl.food += k; break; }
