@@ -132,6 +132,73 @@ Object.assign(RI, {
 });
 const STIP = { hp: '耐久：船的血量，歸零就沉沒。', atk: '火力：每輪砲擊造成的傷害。', rng: '射程：射程較遠的一方可以先開砲。', spd: '航速：每回合能航行的距離。', troop: '載兵：可以搭載的士兵上限。', cargo: '載糧：可攜帶的糧食上限，決定航程。', cons: '糧耗：在海上每回合消耗的糧食。', hold: '貨艙：可以裝載的商品箱數。' };
 const sti = (k, v, extra = '') => `<span class="sti" data-tip="${STIP[k]}">${ricon(k, 17)}<b>${v}</b>${extra}</span>`;
+/* ================= 背景音樂（WebAudio 即時合成，原創曲） ================= */
+const MUS = (() => {
+  const NN = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  const midi = t => { const m = /^([A-G])(#|b)?(\d)$/.exec(t); return m ? 12 * (+m[3] + 1) + NN[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) : null; };
+  const seq = str => str.replace(/\|/g, ' ').trim().split(/\s+/).map(x => x === '.' ? 0 : x === '-' ? -1 : midi(x));
+  const rootBass = (roots, pat) => roots.split(' ').map(r => pat.map(o => o === '.' ? '.' : o === 'r' ? r + '2' : r + '3').join(' ')).join(' ');
+  const SONGS = {
+    title: { bpm: 80, lw: 'triangle', lv: 0.16,
+      lead: seq('D5 - - - A4 - D5 E5 | F#5 - - - E5 - D5 - | G5 - F#5 - E5 - D5 - | E5 - - - - - . . | B4 - - - D5 - G5 - | F#5 - - - E5 - D5 - | C#5 - D5 E5 A4 - C#5 - | D5 - - - - - . .'),
+      bass: seq('D3 - - - A2 - - - | D3 - - - F#2 - - - | G2 - - - B2 - - - | A2 - - - A2 - - - | G2 - - - B2 - - - | D3 - - - F#2 - - - | A2 - - - A2 - - - | D3 - - - D3 - - -'),
+      drum: 'k . . . . . . . k . . . . . s .' },
+    sea: { bpm: 112, lw: 'square', lv: 0.07,
+      lead: seq('G4 . B4 D5 - B4 G4 . | A4 . C5 E5 - C5 A4 . | B4 . D5 G5 - D5 B4 . | A4 - - - D4 - - . | G4 . B4 D5 - B4 G4 . | E5 . D5 C5 - B4 A4 . | B4 D5 C5 A4 - F#4 D4 . | G4 - - - . . . .'),
+      bass: seq(rootBass('G A G D G C D G', ['r', '.', 'o', '.', 'r', '.', 'o', '.'])),
+      drum: 'k . h . s . h . k . h k s . h .' },
+    battle: { bpm: 152, lw: 'sawtooth', lv: 0.05,
+      lead: seq('D5 D5 . D5 F5 - E5 D5 | C5 C5 . C5 E5 - D5 C5 | Bb4 Bb4 . Bb4 D5 - C5 Bb4 | A4 - C#5 - E5 - A5 - | D5 D5 . D5 F5 - G5 A5 | Bb5 - A5 - G5 - F5 - | E5 - F5 - G5 - E5 - | D5 - - - A4 - D5 .'),
+      bass: seq(rootBass('D C Bb A D Bb A D', ['r', 'o', 'r', 'o', 'r', 'o', 'r', 'o'])),
+      drum: 'k h s h k k s h k h s h k k s s' }
+  };
+  let ac = null, master = null, noise = null, cur = null, want = 'title', step = 0, nextT = 0, timer = null;
+  let on = (() => { try { return localStorage.getItem('ss_music') !== '0'; } catch (e) { return true; } })();
+  function init() {
+    if (ac) return; const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    ac = new AC(); master = ac.createGain(); master.gain.value = 0.55; master.connect(ac.destination);
+    noise = ac.createBuffer(1, ac.sampleRate * 0.3, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  function tone(type, m, t, dur, vol, cutoff) {
+    const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = 440 * Math.pow(2, (m - 69) / 12);
+    let node = o; if (cutoff) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cutoff; o.connect(f); node = f; }
+    node.connect(g); g.connect(master); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.015); g.gain.setTargetAtTime(vol * 0.6, t + 0.05, 0.1); g.gain.setTargetAtTime(0, t + dur * 0.9, 0.04);
+    o.start(t); o.stop(t + dur + 0.3);
+  }
+  function drum(k, t) {
+    if (k === 'k') { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.12); g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18); o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.2); return; }
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); src.buffer = noise;
+    f.type = k === 'h' ? 'highpass' : 'bandpass'; f.frequency.value = k === 'h' ? 7000 : 1800; const v = k === 'h' ? 0.06 : 0.18, d = k === 'h' ? 0.04 : 0.12;
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); src.connect(f); f.connect(g); g.connect(master); src.start(t); src.stop(t + d + 0.02);
+  }
+  const holdLen = (arr, i) => { let n = 1; while (arr[(i + n) % arr.length] === -1 && n < arr.length) n++; return n; };
+  function tick() {
+    if (!ac || !cur) return; const S = SONGS[cur], sp = 60 / S.bpm / 2, dr = S.drum.split(' ');
+    while (nextT < ac.currentTime + 0.15) {
+      const li = step % S.lead.length, bi = step % S.bass.length, n1 = S.lead[li], n2 = S.bass[bi], dk = dr[step % dr.length];
+      if (n1 > 0) tone(S.lw, n1, nextT, sp * holdLen(S.lead, li), S.lv, S.lw === 'triangle' ? 0 : 2400);
+      if (n2 > 0) tone('triangle', n2, nextT, sp * holdLen(S.bass, bi), 0.2);
+      if (dk && dk !== '.') drum(dk, nextT);
+      nextT += sp; step++;
+    }
+  }
+  function start(name) {
+    if (!on || !ac) return; if (cur === name && timer) return;
+    cur = name; step = 0; master.gain.cancelScheduledValues(ac.currentTime); master.gain.setValueAtTime(0.55, ac.currentTime);
+    nextT = ac.currentTime + 0.08; if (!timer) timer = setInterval(tick, 40);
+  }
+  function stop() { cur = null; if (timer) { clearInterval(timer); timer = null; } if (ac) { master.gain.cancelScheduledValues(ac.currentTime); master.gain.setTargetAtTime(0, ac.currentTime, 0.05); setTimeout(() => { if (!cur && master) master.gain.value = 0.55; }, 300); } }
+  const unlock = () => { init(); if (ac && ac.state === 'suspended') ac.resume(); if (on) start(want); };
+  addEventListener('pointerdown', unlock, { once: true }); addEventListener('keydown', unlock, { once: true });
+  document.addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) ac.suspend(); else if (on) ac.resume(); });
+  return {
+    play(name) { want = name; if (ac && on) { if (ac.state === 'suspended') ac.resume(); start(name); } },
+    get on() { return on; },
+    toggle() { on = !on; try { localStorage.setItem('ss_music', on ? '1' : '0'); } catch (e) {} if (on) { init(); if (ac.state === 'suspended') ac.resume(); start(want); } else stop(); syncBtns(); return on; },
+    sync() { syncBtns(); }
+  };
+  function syncBtns() { document.querySelectorAll('.musBtn').forEach(b => { b.textContent = on ? '♪' : '♪̸'; b.setAttribute('aria-label', on ? '音樂：開（點擊關閉）' : '音樂：關（點擊開啟）'); b.classList.toggle('off', !on); }); }
+})();
 function ricon(k, s = 22) { const r = RI[k]; if (r && RI_IMG.has(k)) return `<img class="ri" src="img/ri_${k}.webp" alt="" width="${s}" height="${s}" style="object-fit:contain" aria-hidden="true">`; return r ? `<svg class="ri" width="${s}" height="${s}" viewBox="0 0 32 32" stroke="#3a2415" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">${r[1]}</svg>` : ''; }
 
 /* ================= Q 版頭像（SVG） ================= */
@@ -532,7 +599,7 @@ function discover() {
 // 戰鬥會記錄時間軸（tl），用來播放海戰動畫
 function hpSum(f) { return f.ships.reduce((t, s) => t + Math.max(0, s.hp), 0); }
 function hpMax(f) { return f.ships.reduce((t, s) => t + shipDef(s.type, f.owner).hp, 0); }
-function side(f) { const N = NAT[f.owner]; return { nid: f.owner, name: N.name, color: N.color, short: N.short, ships: f.ships.map(s => s.type).slice(0, 5), max: Math.max(1, hpMax(f)), hp0: hpSum(f) }; }
+function side(f) { const N = NAT[f.owner]; return { nid: f.owner, sol: f.soldiers, heroes: f.id >= 0 ? heroesFor('fleet', f.id).map(h => h.id) : [], pirate: f.owner === 'pirate', name: N.name, color: N.color, short: N.short, ships: f.ships.map(s => s.type).slice(0, 5), max: Math.max(1, hpMax(f)), hp0: hpSum(f) }; }
 function newTL(A, B) { return { A: side(A), B: side(B), steps: [], board: null, land: null }; }
 function fire(A, B, rounds, tl, who) {
   const st = fstat(A);
@@ -599,7 +666,7 @@ function assault(f, p) {
   let fortAtk = p.kind === 'cap' ? nat(p.owner).bld.fort * 35 + 20 : p.kind === 'lair' ? 20 + G.turn * 0.5 : (p.kind === 'city' ? p.size * 14 : p.size * 4) + (p.fort || 0) * 30;
   let fortHp = fortAtk * 9; const fortMax = fortHp;
   const st = fstat(f);
-  tl = { A: side(f), B: { name: p.name, color: p.owner ? NAT[p.owner].color : '#8a7a5a', short: '', ships: [], fort: p.kind, max: Math.max(1, fortMax), hp0: fortMax }, steps: [], board: null, land: null };
+  tl = { A: side(f), B: { nid: p.owner, sol: p.kind === 'cap' ? 400 : p.garrison || p.def || 60, heroes: heroesFor('port', p.id).map(h => h.id), tribe: p.kind === 'tribe', name: p.name, color: p.owner ? NAT[p.owner].color : '#8a7a5a', short: '', ships: [], fort: p.kind, max: Math.max(1, fortMax), hp0: fortMax }, steps: [], board: null, land: null };
   for (let r = 0; r < 3; r++) {
     fortHp -= st.atk * rnd(0.55, 1) * 0.45;
     tl.steps.push({ f: 'A', a: hpSum(f), b: Math.max(0, fortHp) });
@@ -950,6 +1017,86 @@ function drawFort(c, x, y, s, col) {
   c.strokeStyle = '#3a2c1c'; c.beginPath(); c.moveTo(s * 0.67, -s * 1.2); c.lineTo(s * 0.67, -s * 1.9); c.stroke();
   c.fillStyle = col; c.fillRect(s * 0.67, -s * 1.9, s * 0.5, s * 0.32); c.restore();
 }
+/* ---- JoJo 風格特寫與白刃戰 ---- */
+function drawCutIn(c, W, H, u, im, name, txt, col) {
+  const e = Math.min(1, u / 0.18), out = u > 0.9 ? (u - 0.9) / 0.1 : 0;
+  c.save(); c.fillStyle = '#1a0f24'; c.fillRect(0, 0, W, H);
+  // 放射速度線
+  const cx = W * 0.3, cy = H * 0.55; c.strokeStyle = 'rgba(255,255,255,.22)';
+  for (let k = 0; k < 64; k++) { const a = k / 64 * Math.PI * 2 + u * 0.6, r0 = 40 + (k * 37 % 50); c.lineWidth = 1 + (k % 3); c.beginPath(); c.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); c.lineTo(cx + Math.cos(a) * W, cy + Math.sin(a) * W); c.stroke(); }
+  // 斜切色塊＋網點
+  c.fillStyle = col; c.globalAlpha = 0.85; c.beginPath(); c.moveTo(W * 0.42, 0); c.lineTo(W, 0); c.lineTo(W, H); c.lineTo(W * 0.3, H); c.closePath(); c.fill(); c.globalAlpha = 1;
+  c.fillStyle = 'rgba(0,0,0,.22)'; for (let y = 6; y < H; y += 9) for (let x = W * 0.3 + ((y / 9) % 2) * 4.5; x < W; x += 9) { const r = 1 + 2.2 * ((x - W * 0.3) / (W * 0.7)); c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
+  c.strokeStyle = '#111'; c.lineWidth = 6; c.beginPath(); c.moveTo(W * 0.42, 0); c.lineTo(W * 0.3, H); c.stroke();
+  // 人物滑入
+  if (im.complete && im.naturalWidth) { const h = H * 1.25, w = h * im.naturalWidth / im.naturalHeight, x = -w + (W * 0.05 + w) * (1 - Math.pow(1 - e, 3)) - out * W * 0.5, sh = u > 0.18 && u < 0.85 ? Math.sin(u * 140) * 2 : 0;
+    c.save(); c.shadowColor = 'rgba(255,255,255,.9)'; c.shadowBlur = 14; c.drawImage(im, x + sh, H * 0.06, w, h); c.restore(); }
+  // 轟轟轟
+  c.font = `900 ${Math.round(H * 0.17)}px "Noto Serif TC",serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (let k = 0; k < 4; k++) { const p = (u * 3 + k * 0.27) % 1, x = W * (0.56 + k * 0.11), y = H * (0.82 - p * 0.55) + Math.sin(k * 2) * 8, sc = 0.7 + p * 0.5;
+    c.save(); c.translate(x, y); c.scale(sc, sc); c.rotate(-0.15 + k * 0.08); c.globalAlpha = Math.min(1, e * 2) * (1 - p * 0.6); c.lineWidth = 6; c.strokeStyle = '#1a0f24'; c.strokeText('轟', 0, 0); c.fillStyle = '#b061e6'; c.fillText('轟', 0, 0); c.restore(); }
+  // 大喊
+  if (u > 0.15) { const p = Math.min(1, (u - 0.15) / 0.12), sc = 1.6 - 0.6 * p, sh = Math.sin(u * 120) * 3;
+    c.save(); c.translate(W * 0.67 + sh, H * 0.36); c.rotate(-0.1); c.scale(sc, sc); c.globalAlpha = p * (1 - out);
+    const fs = Math.min(W * 0.075, H * 0.22); c.font = `900 ${fs}px "Noto Serif TC",serif`;
+    c.lineJoin = 'round'; c.lineWidth = 12; c.strokeStyle = '#111'; c.strokeText(txt, 0, 0); c.lineWidth = 5; c.strokeStyle = '#fff'; c.strokeText(txt, 0, 0);
+    const g = c.createLinearGradient(0, -fs / 2, 0, fs / 2); g.addColorStop(0, '#fff36b'); g.addColorStop(1, '#ff6a2a'); c.fillStyle = g; c.fillText(txt, 0, 0); c.restore(); }
+  // 名牌
+  c.save(); c.globalAlpha = Math.min(1, e * 2) * (1 - out); c.translate(W * 0.06, H - 30); c.rotate(-0.04); c.fillStyle = '#111'; c.fillRect(0, -16, Math.min(W * 0.5, 30 + name.length * 18), 32);
+  c.fillStyle = '#fff'; c.font = '900 18px "Noto Serif TC",serif'; c.textAlign = 'left'; c.fillText(name, 14, 1); c.restore();
+  if (u < 0.08) { c.fillStyle = `rgba(255,255,255,${1 - u / 0.08})`; c.fillRect(0, 0, W, H); }
+  c.restore();
+}
+function drawTroop(c, x, y, s, col, kind, t, face, dead, seed, skin) {
+  c.save(); c.translate(x, y); c.scale(face * s, s);
+  if (dead) { c.globalAlpha = 0.45; c.rotate(-1.4); c.translate(6, 8); }
+  const bob = dead ? 0 : Math.sin(t / 120 + seed) * 1.2;
+  c.lineWidth = 1.4; c.strokeStyle = '#2a1a10'; c.lineJoin = 'round';
+  c.fillStyle = '#4a3424'; c.fillRect(-5, -8, 4, 9); c.fillRect(1, -8, 4, 9); // 腿
+  c.fillStyle = col; c.beginPath(); c.roundRect ? c.roundRect(-7, -22 + bob, 14, 15, 3) : c.rect(-7, -22 + bob, 14, 15); c.fill(); c.stroke(); // 身體
+  c.fillStyle = skin; c.beginPath(); c.arc(0, -30 + bob, 8, 0, 7); c.fill(); c.stroke(); // 頭
+  c.fillStyle = '#2a1a10'; c.fillRect(2, -32 + bob, 2, 3);
+  c.fillStyle = col; c.beginPath(); c.moveTo(-10, -33 + bob); c.lineTo(10, -33 + bob); c.lineTo(5, -40 + bob); c.lineTo(-5, -40 + bob); c.closePath(); c.fill(); c.stroke(); // 帽子
+  if (!dead) {
+    if (kind === 'gun') { // 火槍：瞄準、開火、冒煙
+      const cyc = ((t / 900 + seed * 0.37) % 1);
+      c.strokeStyle = '#3a2a1a'; c.lineWidth = 3; c.beginPath(); c.moveTo(-2, -18 + bob); c.lineTo(20, -20 + bob); c.stroke();
+      if (cyc < 0.1) { c.fillStyle = '#ffd24a'; c.beginPath(); c.moveTo(20, -20); c.lineTo(32, -25); c.lineTo(28, -20); c.lineTo(33, -15); c.closePath(); c.fill(); }
+      if (cyc < 0.45) { c.fillStyle = `rgba(220,220,220,${0.6 - cyc})`; c.beginPath(); c.arc(24 + cyc * 30, -24 - cyc * 18, 4 + cyc * 14, 0, 7); c.fill(); }
+    } else { // 刀劍：揮砍
+      const cyc = ((t / 520 + seed * 0.29) % 1), a = cyc < 0.35 ? -2.2 + cyc / 0.35 * 2.8 : 0.6 - (cyc - 0.35) / 0.65 * 2.8;
+      c.save(); c.translate(4, -18 + bob); c.rotate(a); c.strokeStyle = '#d8dde2'; c.lineWidth = 2.6; c.beginPath(); c.moveTo(0, 0); c.lineTo(22, 0); c.stroke(); c.strokeStyle = '#8a6a2a'; c.lineWidth = 4; c.beginPath(); c.moveTo(-2, 0); c.lineTo(4, 0); c.stroke(); c.restore();
+      if (cyc > 0.2 && cyc < 0.38) { c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 3; c.beginPath(); c.arc(4, -18 + bob, 24, -2, 0.6); c.stroke(); }
+    }
+  }
+  c.restore();
+}
+function drawMelee(c, W, H, kind, u, tl, win, hImg, t) {
+  // 背景：甲板或沙灘
+  if (kind === 'board') { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#9fd3e6'); g.addColorStop(0.32, '#2a8bab'); g.addColorStop(0.33, '#8a5a32'); g.addColorStop(1, '#5e3b1e'); c.fillStyle = g; c.fillRect(0, 0, W, H); c.strokeStyle = 'rgba(40,20,10,.45)'; c.lineWidth = 1.5; for (let y = 90; y < H; y += 18) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); } c.fillStyle = '#6b4424'; c.fillRect(0, 72, W, 10); for (let x = 10; x < W; x += 36) c.fillRect(x, 58, 6, 18); }
+  else { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#9fd3e6'); g.addColorStop(0.3, '#cfeaf2'); g.addColorStop(0.31, '#e8d29a'); g.addColorStop(1, '#c9a964'); c.fillStyle = g; c.fillRect(0, 0, W, H);
+    if (!tl.B.tribe) { c.fillStyle = '#b9a98a'; c.strokeStyle = '#3a2c1c'; c.lineWidth = 2; c.fillRect(W - 90, 28, 90, 52); c.strokeRect(W - 90, 28, 90, 52); for (let x = W - 90; x < W; x += 18) c.fillRect(x, 18, 10, 12); } }
+  const shake = u > 0.25 && u < 0.6 ? Math.sin(t / 25) * 1.5 : 0;
+  const skinA = '#f3d2b0', skinB = tl.B.tribe ? '#c08a5a' : '#f3d2b0', colB = tl.B.pirate || !tl.B.nid ? (tl.B.tribe ? '#8a6a3a' : '#2b2b2b') : tl.B.color, colA = tl.A.color;
+  const n = S => Math.max(3, Math.min(8, Math.round((S.sol || 60) / 25)));
+  const nA = n(tl.A), nB = n(tl.B), lossA = win === 'A' ? 0.2 : 0.6, lossB = win === 'B' ? 0.2 : 0.6;
+  const adv = Math.min(1, u / 0.25), push = u > 0.6 ? (u - 0.6) / 0.4 : 0;
+  const row = (key, cnt, col, skin, loss) => { const L = key === 'A', face = L ? 1 : -1, dir = (win === key ? 1 : -0.6) * push;
+    for (let i = 0; i < cnt; i++) { const front = i % 2 === 0, gx = front ? 0.36 : 0.18, col0 = Math.floor(i / 2);
+      let x = (L ? W * (gx - 0.18 + adv * 0.14 + dir * 0.08) : W * (1 - gx + 0.18 - adv * 0.14 - dir * 0.08)) + (L ? -1 : 1) * col0 * 10;
+      const y = 120 + col0 * 26 + (front ? 8 : 0), dead = u > 0.3 + (i / cnt) * 0.5 && i / cnt < loss;
+      drawTroop(c, x + shake, y, 1.15, col, front ? 'sword' : 'gun', t, face, dead, i + (L ? 0 : 5), skin); } };
+  row('A', nA, colA, skinA, lossA); row('B', nB, colB, skinB, lossB);
+  // 子彈
+  c.strokeStyle = 'rgba(255,230,120,.9)'; c.lineWidth = 2; for (let k = 0; k < 3; k++) { const p = ((t / 380 + k * 0.33) % 1), y = 100 + k * 26; if (p < 0.5) { const x = W * (0.25 + p * 1.0); c.beginPath(); c.moveTo(x, y); c.lineTo(x + 14, y); c.stroke(); } else { const x = W * (0.75 - (p - 0.5) * 1.0); c.beginPath(); c.moveTo(x, y + 8); c.lineTo(x - 14, y + 8); c.stroke(); } }
+  // 英雄：前排大頭像，衝刺揮砍
+  for (const key of ['A', 'B']) hImg[key].forEach((im, i) => { if (!im.complete || !im.naturalWidth) return; const L = key === 'A', lunge = Math.max(0, Math.sin(t / 300 + i * 1.7)) * 18, h = 92 - i * 10, w = h * im.naturalWidth / im.naturalHeight;
+    const x = L ? W * (0.24 + adv * 0.1) + lunge - i * 36 : W * (0.76 - adv * 0.1) - lunge + i * 36, y = 200 - i * 6;
+    c.save(); c.translate(x, y); if (!L) c.scale(-1, 1); c.drawImage(im, -w / 2, -h, w, h); c.restore();
+    if (lunge > 14) { c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 4; c.beginPath(); c.arc(x + (L ? 30 : -30), y - h * 0.55, 30, L ? -1.2 : Math.PI - 0.6, L ? 0.6 : Math.PI + 1.2); c.stroke(); c.fillStyle = '#fff36b'; for (let k = 0; k < 4; k++) { const a = k * 1.6 + t / 90; c.beginPath(); c.arc(x + (L ? 40 : -40) + Math.cos(a) * 14, y - h * 0.55 + Math.sin(a) * 14, 2.5, 0, 7); c.fill(); } } });
+  // 交鋒火花
+  if (u > 0.2 && u < 0.75) { c.fillStyle = 'rgba(255,240,170,.9)'; for (let k = 0; k < 6; k++) { const a = t / 60 + k, r = 6 + (k * 7 + t / 20) % 16; c.beginPath(); c.arc(W / 2 + Math.cos(a) * r, 140 + Math.sin(a * 1.3) * 30, 2.2, 0, 7); c.fill(); } }
+}
 function battleModal(title, rep, tl, after) {
   const meSide = tl.A.name === NAT[G.player].name ? 'A' : 'B';
   const resText = !tl.win ? '兩敗俱傷' : tl.win === meSide ? '勝利！' : '敗北…';
@@ -961,14 +1108,22 @@ function battleModal(title, rep, tl, after) {
   if (reduceMotion()) { finish(); return; }
   const cvs = $('bcv'), W0 = cvs.clientWidth, H0 = 240, r = Math.min(2, devicePixelRatio || 1);
   cvs.width = W0 * r; cvs.height = H0 * r; const c = cvs.getContext('2d'); c.scale(r, r);
-  const STEP = 520, steps = tl.steps, extra = (tl.board ? 1300 : 0) + (tl.land ? 1300 : 0), total = steps.length * STEP + extra + 900;
+  const STEP = 520, MEL = 2600, steps = tl.steps, phases = [tl.board && 'board', tl.land && 'land'].filter(Boolean), extra = phases.length * MEL, CUT = 1500, total = CUT + steps.length * STEP + extra + 900;
+  MUS.play('battle');
+  const pic = src => { const im = new Image(); im.src = src; return im; };
+  const mySide = tl[meSide], myHero = mySide.heroes && mySide.heroes[0];
+  const cutImg = pic(myHero ? `img/hero_${myHero}.webp` : `img/${G.player}_${G.gender === 'f' ? 'f' : 'm'}.webp`), cutName = myHero ? HD[myHero].name : G.cname || '船長';
+  const hImg = { A: (tl.A.heroes || []).slice(0, 2).map(id => pic(`img/hero_${id}.webp`)), B: (tl.B.heroes || []).slice(0, 2).map(id => pic(`img/hero_${id}.webp`)) };
+  const cutTxt = meSide === 'A' ? '進攻！！！！' : '迎擊！！！！';
   const t0 = performance.now(); ui.battle = { stop: false, finish };
   const pos = (sideKey, i, n) => { const left = sideKey === 'A'; const span = Math.min(W0 * 0.38, 70 * n); const x0 = left ? 30 : W0 - 30 - span; return [x0 + (n === 1 ? span / 2 : i * span / Math.max(1, n - 1)), 150 + (i % 2) * 22]; };
   const sz = Math.min(92, W0 / 6.5);
   const smoke = [];
   function frame(now) {
     if (!ui.battle || ui.battle.stop) return;
-    const t = now - t0, si = Math.min(steps.length - 1, Math.floor(t / STEP)), st = steps[si], u = (t % STEP) / STEP;
+    const t1 = now - t0;
+    if (t1 < CUT) { drawCutIn(c, W0, H0, t1 / CUT, cutImg, cutName, cutTxt, NAT[G.player].color); requestAnimationFrame(frame); return; }
+    const t = t1 - CUT, si = Math.min(steps.length - 1, Math.floor(t / STEP)), st = steps[si], u = (t % STEP) / STEP;
     const inShots = t < steps.length * STEP;
     // 背景
     const g = c.createLinearGradient(0, 0, 0, H0); g.addColorStop(0, '#9fd3e6'); g.addColorStop(0.45, '#cfeaf2'); g.addColorStop(0.46, '#2a8bab'); g.addColorStop(1, '#155a72');
@@ -997,7 +1152,9 @@ function battleModal(title, rep, tl, after) {
         c.fillStyle = S.color; c.fillRect(x - 6, y - sz * 0.95, 12, 8);
       });
     };
-    drawSide(tl.A, 'A', vA); drawSide(tl.B, 'B', vB);
+    const mt = t - steps.length * STEP, mi = inShots ? -1 : Math.floor(mt / MEL);
+    if (mi >= 0 && mi < phases.length) drawMelee(c, W0, H0, phases[mi], (mt % MEL) / MEL, tl, mi === 0 && tl.board ? tl.board.win : tl.land ? (tl.land.win ? 'A' : 'B') : tl.win, hImg, t);
+    else { drawSide(tl.A, 'A', vA); drawSide(tl.B, 'B', vB); }
     // 砲彈
     if (inShots && st) {
       const from = st.f, to = from === 'A' ? 'B' : 'A', S = tl[from], T = tl[to];
@@ -1018,8 +1175,9 @@ function battleModal(title, rep, tl, after) {
     const caption = txt => { c.lineWidth = 5; c.strokeStyle = 'rgba(20,30,40,.8)'; c.strokeText(txt, W0 / 2, 92); c.fillStyle = '#fff'; c.fillText(txt, W0 / 2, 92); };
     if (!inShots) {
       const tt = t - steps.length * STEP;
-      if (tl.board && tt < 1300) caption(tt < 650 ? '接舷戰！' : (tl.board.win === meSide ? '我方奪下敵艦！' : '敵軍占了上風…'));
-      else if (tl.land && tt < (tl.board ? 2600 : 1300)) caption(tt % 1300 < 650 ? '登陸作戰！' : (tl.land.win ? '攻陷港口！' : '登陸受挫…'));
+      const ph = phases[Math.floor(tt / MEL)], half = tt % MEL < MEL * 0.55;
+      if (ph === 'board') caption(half ? '接舷戰！' : (tl.board.win === meSide ? '我方奪下敵艦！' : '敵軍占了上風…'));
+      else if (ph === 'land') caption(half ? '登陸作戰！' : (tl.land.win ? '攻陷港口！' : '登陸受挫…'));
       else caption(resText);
     }
     if (t < total) requestAnimationFrame(frame); else finish();
@@ -1622,8 +1780,8 @@ function renderNav() {
 }
 function pMore() {
   const it = [['tab', 'build', 'build', '城市建設'], ['tab', 'yard', 'yard', '造船廠'], ['tab', 'hero', 'hero', '英雄'], ['tab', 'diplo', 'diplo', '外交'], ['tab', 'log', 'log', '航海日誌'],
-    ['advisor', '', 'adv', '顧問建議'], ['daily', '', 'daily', '每日任務'], ['questList', '', 'help', '新手任務'], ['help', '', 'help', '航海指南'], ['slots', '', 'save', '存檔／讀取']];
-  return `<div class="more">${it.map(([a, id, ic, t]) => `<button data-act="${a}" data-id="${id}" class="${a === 'daily' && G.daily && dailyReady() ? 'dot' : ''}">${svgI(ic)}${t}</button>`).join('')}</div><div class="btns" style="margin-top:14px"><button class="alt" data-act="restart">重新開始</button></div>`;
+    ['advisor', '', 'adv', '顧問建議'], ['daily', '', 'daily', '每日任務'], ['questList', '', 'help', '新手任務'], ['help', '', 'help', '航海指南'], ['slots', '', 'save', '存檔／讀取'], ['music', '', 'help', '']];
+  return `<div class="more">${it.map(([a, id, ic, t]) => (a === 'music' ? `<button data-act="music"><span style="font-size:22px;line-height:1">${MUS.on ? '♪' : '♪̸'}</span>音樂：${MUS.on ? '開' : '關'}</button>` : `<button data-act="${a}" data-id="${id}" class="${a === 'daily' && G.daily && dailyReady() ? 'dot' : ''}">${svgI(ic)}${t}</button>`)).join('')}</div><div class="btns" style="margin-top:14px"><button class="alt" data-act="restart">重新開始</button></div>`;
 }
 function updPill() {
   const el = $('ltPill'); if (!el || !G) return;
@@ -1635,7 +1793,7 @@ function hint(t) { $('hint').textContent = t; }
 let toastT = 0;
 function toast(t) { const el = $('toast'); el.textContent = t; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => el.style.opacity = 0, 2600); }
 function modal(html) { $('mbox').innerHTML = html; $('modal').classList.remove('hide'); }
-function closeModal() { $('modal').classList.add('hide'); showQueued(); }
+function closeModal() { $('modal').classList.add('hide'); if (G && !$('game').classList.contains('hide')) MUS.play('sea'); showQueued(); }
 
 function renderBar() {
   const n = me(), d = n.delta || {};
@@ -1905,6 +2063,7 @@ document.addEventListener('click', e => {
   switch (act) {
     case 'tab': setTab(id); return;
     case 'closeModal': closeModal(); return;
+    case 'music': MUS.toggle(); toast(MUS.on ? '音樂：開' : '音樂：關'); if (G && !$('game').classList.contains('hide')) render(); return;
     case 'help': help(); return;
     case 'helpMenu': modal(`<h2>說明</h2><div class="btns" style="flex-direction:column"><button data-act="advisor">顧問建議（下一步怎麼做）</button><button data-act="daily">每日任務與登入獎勵</button><button data-act="help">航海指南</button><button data-act="questList">新手任務一覽</button><button class="alt" data-act="slots">存檔／讀取</button></div><div class="btns"><button class="alt" data-act="closeModal">關閉</button></div>`); return;
     case 'questList': questList(); return;
@@ -2053,7 +2212,7 @@ let pick = 'portugal', gender = 'm', diff = 'normal';
 // ===== 開始畫面：登入 → 選存檔 → 選角色 =====
 const GICON = '<svg viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
 function showView(v, auto) {
-  ui.view = v; ui.sDel = null;
+  ui.view = v; ui.sDel = null; MUS.play('title'); MUS.sync();
   for (const k of ['login', 'saves', 'new']) $('v' + k[0].toUpperCase() + k.slice(1)).classList.toggle('hide', k !== v);
   $('setup').scrollTop = 0;
   if (v === 'login') renderLogin();
@@ -2116,7 +2275,7 @@ function enterGame(fresh) {
   resize();
   const p = port(me().cap); cam.x = p.lon + 180; cam.y = LAT0 - p.lat; cam.s = Math.max(ch / 140, Math.min(10, Math.max(cw, ch) / 75)); clampCam();
   const hf = G.fleets.find(f => f.owner === G.player); if (hf) ui.fleet = hf.id;
-  render(); draw(); questCheck(); hint('點選艦隊或港口開始冒險');
+  render(); draw(); questCheck(); hint('點選艦隊或港口開始冒險'); MUS.play('sea'); MUS.sync();
   checkDaily(!fresh); cloudAuto(true);
   if (fresh) help();
 }
@@ -2128,6 +2287,6 @@ showView('login');
 fetch('land.json').then(r => r.json()).then(polys => {
   buildWorld(polys);
   $('loading').classList.add('hide');
-  window.__game = { get G() { return G; }, get ui() { return ui; }, render, randomEvents, showQueued, questCheck, pg, findPath, ocean, cellOf, endTurn, port, nearestSea };
+  window.__game = { get G() { return G; }, get ui() { return ui; }, render, battleModal, navalBattle, MUS, randomEvents, showQueued, questCheck, pg, findPath, ocean, cellOf, endTurn, port, nearestSea };
 }).catch(err => { $('loading').textContent = '地圖載入失敗，請重新整理頁面。'; console.error(err); });
 }
