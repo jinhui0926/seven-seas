@@ -74,7 +74,9 @@ function shipDef(type, owner) {
   return SHIPS[type];
 }
 const STYPES = ['sloop', 'caravel', 'carrack', 'galleon', 'flag'];
-const SHIP_IMG = { sloop: 1, caravel: 1 }; // 已有插圖的船種，其餘之後補上
+const SHIP_IMG = { sloop: 1, caravel: 1, carrack: 1, galleon: 1, flag: 1 }; // flag 依國家：img/ship_flag_<nation>.webp
+const shipSrc = (t, nid) => t === 'flag' ? `img/ship_flag_${nid in NAT ? nid : 'spain'}.webp` : `img/ship_${t}.webp`;
+const RI_IMG = new Set(['gold', 'wood', 'ore', 'food', 'pop', 'mil', 'date', 'hp', 'atk', 'rng', 'spd', 'hold']);
 
 // 中立港口與原住民（真實地點）  kind: city 貿易城、tribe 原住民部落
 // spec 特產（便宜）、need 需求（昂貴）
@@ -130,7 +132,7 @@ Object.assign(RI, {
 });
 const STIP = { hp: '耐久：船的血量，歸零就沉沒。', atk: '火力：每輪砲擊造成的傷害。', rng: '射程：射程較遠的一方可以先開砲。', spd: '航速：每回合能航行的距離。', troop: '載兵：可以搭載的士兵上限。', cargo: '載糧：可攜帶的糧食上限，決定航程。', cons: '糧耗：在海上每回合消耗的糧食。', hold: '貨艙：可以裝載的商品箱數。' };
 const sti = (k, v, extra = '') => `<span class="sti" data-tip="${STIP[k]}">${ricon(k, 17)}<b>${v}</b>${extra}</span>`;
-function ricon(k, s = 22) { const r = RI[k]; return r ? `<svg class="ri" width="${s}" height="${s}" viewBox="0 0 32 32" stroke="#3a2415" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">${r[1]}</svg>` : ''; }
+function ricon(k, s = 22) { const r = RI[k]; if (r && RI_IMG.has(k)) return `<img class="ri" src="img/ri_${k}.webp" alt="" width="${s}" height="${s}" style="object-fit:contain" aria-hidden="true">`; return r ? `<svg class="ri" width="${s}" height="${s}" viewBox="0 0 32 32" stroke="#3a2415" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">${r[1]}</svg>` : ''; }
 
 /* ================= Q 版頭像（SVG） ================= */
 function avatar(nid, g) {
@@ -530,7 +532,7 @@ function discover() {
 // 戰鬥會記錄時間軸（tl），用來播放海戰動畫
 function hpSum(f) { return f.ships.reduce((t, s) => t + Math.max(0, s.hp), 0); }
 function hpMax(f) { return f.ships.reduce((t, s) => t + shipDef(s.type, f.owner).hp, 0); }
-function side(f) { const N = NAT[f.owner]; return { name: N.name, color: N.color, short: N.short, ships: f.ships.map(s => s.type).slice(0, 5), max: Math.max(1, hpMax(f)), hp0: hpSum(f) }; }
+function side(f) { const N = NAT[f.owner]; return { nid: f.owner, name: N.name, color: N.color, short: N.short, ships: f.ships.map(s => s.type).slice(0, 5), max: Math.max(1, hpMax(f)), hp0: hpSum(f) }; }
 function newTL(A, B) { return { A: side(A), B: side(B), steps: [], board: null, land: null }; }
 function fire(A, B, rounds, tl, who) {
   const st = fstat(A);
@@ -934,8 +936,11 @@ function questCheck() {
 
 /* ================= 圖片與海戰動畫 ================= */
 const IMG = {};
-for (const t of Object.keys(SHIP_IMG)) { const im = new Image(); im.onload = () => { if (G) draw(); }; im.src = `img/ship_${t}.webp`; IMG[t] = im; }
-function shipImg(type) { const im = IMG[type] && IMG[type].complete && IMG[type].naturalWidth ? IMG[type] : (IMG.caravel && IMG.caravel.complete && IMG.caravel.naturalWidth ? IMG.caravel : null); return im; }
+const ldImg = src => { if (!IMG[src]) { const im = new Image(); im.onload = () => { if (G) draw(); }; im.src = src; IMG[src] = im; } return IMG[src]; };
+for (const t of ['sloop', 'caravel', 'carrack', 'galleon']) ldImg(shipSrc(t));
+for (const k of ['cap', 'town', 'native', 'lair']) ldImg(`img/icon_${k}.webp`);
+const okImg = im => im && im.complete && im.naturalWidth ? im : null;
+function shipImg(type, nid) { return okImg(ldImg(shipSrc(type, nid))) || okImg(IMG[shipSrc('caravel')]); }
 const reduceMotion = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 function drawFort(c, x, y, s, col) {
   c.save(); c.translate(x, y); c.fillStyle = '#b9a98a'; c.strokeStyle = '#3a2c1c'; c.lineWidth = 2;
@@ -984,7 +989,7 @@ function battleModal(title, rep, tl, after) {
       S.ships.forEach((type, i) => {
         let [x, y] = pos(key, i, n); y += Math.sin(t / 400 + i) * 3;
         if (tl.board) x += (key === 'A' ? 1 : -1) * boardT * W0 * 0.12;
-        const sunk = i >= alive; const im = shipImg(type);
+        const sunk = i >= alive; const im = shipImg(type, S.nid);
         c.save(); c.translate(x, y + (sunk ? 30 : 0)); c.globalAlpha = sunk ? 0.25 : 1; if (key === 'B') c.scale(-1, 1);
         if (im) { const w = sz, h = w * im.naturalHeight / im.naturalWidth; c.drawImage(im, -w / 2, -h + 14, w, h); }
         else { c.fillStyle = '#5b3a1e'; c.fillRect(-20, -6, 40, 12); }
@@ -1043,7 +1048,9 @@ const HD = {}; for (const [id, name, origin, g, lead, war, trade, admin, skill, 
 function skillText(h) { const neg = h.skill === 'supply' || h.skill === 'armor'; return `${SKILL[h.skill]} ${neg ? '−' : '+'}${Math.round(h.val * 100)}%`; }
 function heroCost(h) { return Math.round((h.lead + h.war + h.trade + h.admin) * 4); }
 function heroColor(h) { return h.origin === 'pirate' ? '#2b2b2b' : h.origin === 'free' ? '#6b7d2e' : NAT[h.origin].color; }
-function heroBadge(h, s = 44) { return `<svg width="${s}" height="${s}" viewBox="0 0 44 44" style="flex:none"><circle cx="22" cy="22" r="20" fill="${heroColor(h)}" stroke="#d9a520" stroke-width="3"/><text x="22" y="29" text-anchor="middle" font-size="19" font-weight="900" fill="#fff" font-family="Noto Serif TC,serif">${esc(h.name.replace(/^.*・/, '').slice(0, 1))}</text></svg>`; }
+const HERO_IMG = new Set(); // 已有頭像的英雄（載入成功才加入）
+for (const [id] of HERO_RAW) { const im = new Image(); im.onload = () => { HERO_IMG.add(id); }; im.src = `img/hero_${id}.webp`; }
+function heroBadge(h, s = 44) { if (HERO_IMG.has(h.id)) return `<span class="hbadge" style="width:${s}px;height:${s}px;background:${heroColor(h)}"><img src="img/hero_${h.id}.webp" alt=""></span>`; return `<svg width="${s}" height="${s}" viewBox="0 0 44 44" style="flex:none"><circle cx="22" cy="22" r="20" fill="${heroColor(h)}" stroke="#d9a520" stroke-width="3"/><text x="22" y="29" text-anchor="middle" font-size="19" font-weight="900" fill="#fff" font-family="Noto Serif TC,serif">${esc(h.name.replace(/^.*・/, '').slice(0, 1))}</text></svg>`; }
 function initHeroes() {
   G.heroes = {};
   for (const id in HD) G.heroes[id] = { owner: null, at: null, loc: null };
@@ -1474,6 +1481,16 @@ function wavePattern() {
 }
 function drawPortIcon(p, x, y, r) {
   const own = p.owner ? NAT[p.owner].color : null;
+  const pim = okImg(IMG[`img/icon_${p.kind === 'cap' ? 'cap' : p.kind === 'tribe' ? 'native' : p.kind === 'lair' ? 'lair' : 'town'}.webp`]);
+  if (pim) {
+    ctx.save(); ctx.translate(x, y);
+    if (own && p.kind !== 'cap') { ctx.fillStyle = own; ctx.globalAlpha = .9; ctx.strokeStyle = '#2a1f14'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.ellipse(0, r * 0.75, r * 1.35, r * 0.55, 0, 0, 7); ctx.fill(); ctx.globalAlpha = 1; ctx.stroke(); }
+    if (p.kind === 'lair' && p.down) ctx.globalAlpha = 0.45;
+    const h = r * (p.kind === 'cap' ? 3.8 : 3), w = h * pim.naturalWidth / pim.naturalHeight;
+    ctx.drawImage(pim, -w / 2, r * 0.9 - h, w, h); ctx.globalAlpha = 1;
+    if (p.kind === 'cap' && p.owner) { const z = r * 0.75; ctx.fillStyle = own; ctx.strokeStyle = '#2a1f14'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-z * 0.9, r * 0.55, z * 1.8, z * 1.1, 4) : ctx.rect(-z * 0.9, r * 0.55, z * 1.8, z * 1.1); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.font = `900 ${z * 0.85}px "Noto Serif TC",serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(NAT[p.owner].short, 0, r * 0.55 + z * 0.58); }
+    ctx.restore(); return;
+  }
   ctx.save(); ctx.translate(x, y); ctx.lineWidth = 1.6; ctx.strokeStyle = '#2a1f14'; ctx.lineJoin = 'round';
   if (own && p.kind !== 'cap') { ctx.fillStyle = own; ctx.globalAlpha = .9; ctx.beginPath(); ctx.ellipse(0, r * 0.75, r * 1.35, r * 0.55, 0, 0, 7); ctx.fill(); ctx.globalAlpha = 1; ctx.stroke(); }
   if (p.kind === 'lair') {
@@ -1507,7 +1524,7 @@ function drawPortIcon(p, x, y, r) {
 function drawFleetSprite(f, x, y, z, face, sel, enemy) {
   let best = null, bt = -1;
   for (const s of f.ships) { const t = shipDef(s.type, f.owner).tier; if (t > bt) { bt = t; best = s.type; } }
-  const im = shipImg(best);
+  const im = shipImg(best, f.owner);
   if (!im) { drawShip(x, y, z, NAT[f.owner].color, sel, enemy); return; }
   const mineF = f.owner === G.player; if (mineF) z *= 1.2;
   const w = z * 3.1, h = w * im.naturalHeight / im.naturalWidth;
@@ -1686,7 +1703,7 @@ function pYard() {
   if (n.shipQ.length) h += `<div class="card"><b>建造中：</b>${n.shipQ.map((q, i) => `${shipDef(q.type, G.player).name}${i === 0 ? `（剩 ${q.turns} 回合）` : ''}`).join('、')}</div>`;
   STYPES.forEach((t, i) => {
     const d = shipDef(t, G.player), lock = n.bld.yard < d.tier, dis = lock || !canPay(n, d.cost) || n.shipQ.length >= 5;
-    h += `<div class="card ${lock ? 'lock' : ''}">${SHIP_IMG[t] ? `<img src="img/ship_${t}.webp" alt="${d.name}" style="float:right;height:76px;margin:-4px 0 0 8px">` : ''}<div class="row sp"><b>${d.name}${t === 'flag' ? ' <span class="badge">國家旗艦</span>' : ''}</b><button data-act="ship" data-id="${t}" ${dis ? 'disabled' : ''}>${lock ? `需 Lv${d.tier}` : '建造'}</button></div>
+    h += `<div class="card ${lock ? 'lock' : ''}">${SHIP_IMG[t] ? `<img src="${shipSrc(t, G.player)}" alt="${d.name}" style="float:right;height:76px;margin:-4px 0 0 8px">` : ''}<div class="row sp"><b>${d.name}${t === 'flag' ? ' <span class="badge">國家旗艦</span>' : ''}</b><button data-act="ship" data-id="${t}" ${dis ? 'disabled' : ''}>${lock ? `需 Lv${d.tier}` : '建造'}</button></div>
     <div class="stat">${sti('hp', d.hp)}${sti('atk', d.atk)}${sti('rng', d.rng)}${sti('spd', d.spd)}${sti('troop', d.troop)}${sti('cargo', d.cargo)}</div>
     <div class="cost" style="margin-top:4px">${costHtml(n, d.cost)}・${d.turns} 回合・維護費 ${d.tier * 2} 金／回合</div></div>`;
   });
