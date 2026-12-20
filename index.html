@@ -132,6 +132,8 @@ input::placeholder{color:var(--mute);-webkit-text-fill-color:var(--mute)}
 .mkr{margin-top:10px}.mkh{display:flex;align-items:center;gap:6px;margin-bottom:2px}.mkl{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px;align-items:center;padding:5px 6px;border-radius:8px;font-size:14px}.mkl:nth-child(odd){background:rgba(0,0,0,.035)}.mkl.here{outline:2px solid var(--gold)}.mkn{display:flex;flex-direction:column;line-height:1.2;overflow:hidden}.mkn small{font-size:11px}.mkp{white-space:nowrap;font-variant-numeric:tabular-nums}.mkp.best,.okc{color:var(--ok);font-weight:800}.mkl button{min-height:32px;padding:2px 8px;font-size:12px}
 @media (max-width:820px){.mkl{gap:5px;padding:5px 4px;font-size:13px}.mkl button{padding:2px 6px;margin-left:2px}.mkl .row{flex-wrap:nowrap;gap:3px}}
 .attb{display:inline-block;vertical-align:middle;width:90px;height:8px;border-radius:4px;background:rgba(0,0,0,.12);overflow:hidden;cursor:help}.attb i{display:block;height:100%}
+.cql{display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow:auto}.cqi{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}.cqn{display:flex;flex-direction:column;line-height:1.3;min-width:0}.cqn small{font-size:12px}.cqd{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-width:52px;padding:3px 6px;border-radius:8px;color:#fff;font-size:12px;font-weight:800;line-height:1.15}.cqd b{font-size:15px}.cqi button{min-height:32px;padding:2px 10px;font-size:13px}.cqbar{display:flex;align-items:center;gap:10px;margin:0 0 8px;padding:6px 8px;border-radius:10px;border:2px solid var(--dc);background:var(--paper)}.cqbar span:nth-child(2){flex:1;font-size:13px}.cqbar button{min-height:32px;font-size:13px;padding:2px 10px}
+@media (max-width:820px){.cqi{grid-template-columns:auto minmax(0,1fr)}.cqi>.row{grid-column:1/-1;justify-content:flex-end}}
 #tip{position:fixed;z-index:60;background:var(--ink);color:var(--paper);padding:8px 11px;border-radius:10px;font-size:13px;line-height:1.5;white-space:pre-line;box-shadow:0 6px 18px rgba(0,0,0,.3);pointer-events:none}
 .r b{font-size:15px}
 .r small{display:block;font-size:11px;color:var(--mute)}
@@ -265,7 +267,7 @@ textarea{border:1px solid var(--line);border-radius:10px;padding:8px;word-break:
 <div id="toast" style="opacity:0"></div>
 <div id="loading">正在繪製世界地圖…</div>
 
-<script src="firebase-sync.js?v=202612201003"></script>
-<script src="game.js?v=202612201003"></script>
+<script src="firebase-sync.js?v=202612201025"></script>
+<script src="game.js?v=202612201025"></script>
 </body>
 </html>

@@ -778,6 +778,32 @@ function oddsHtml(f, p) {
   const [lab, col] = pct >= 85 ? ['勝算極高', 'var(--ok)'] : pct >= 65 ? ['勝算高', 'var(--ok)'] : pct >= 40 ? ['勢均力敵', '#c98a00'] : pct >= 15 ? ['勝算低', 'var(--acc)'] : ['幾乎必敗', 'var(--acc)'];
   return `<div class="odds" style="--oc:${col}"><div class="row sp"><b>預估成功率 ${pct}%</b><span class="badge" style="background:${col};color:#fff">${lab}</span></div><div class="hp" style="height:8px"><b style="width:${pct}%;background:${col}"></b></div><p class="muted" style="margin:4px 0 0">預估損失士兵約 ${fmt(o.loss)} 人${o.sunk >= 0.5 ? `、船約 ${o.sunk.toFixed(1)} 艘` : ''}（依目前兵力模擬 200 次）。${pct < 50 ? '建議多裝士兵、增派船艦，或派武力高的英雄指揮。' : ''}</p></div>`;
 }
+/* 佔領難易度：用選取的艦隊（沒選就用最強艦隊）模擬估算 */
+const DIFFC = [[75, '容易', '#2e7d4f'], [50, '普通', '#c9a000'], [25, '困難', '#d9772a'], [0, '極難', '#c0392b']];
+function diffOf(pct) { return DIFFC.find(d => pct >= d[0]); }
+function evalFleet() { const sf = ui.fleet && fleetById(ui.fleet); if (sf && sf.owner === G.player && sf.ships.length) return sf; return G.fleets.filter(f => f.owner === G.player && f.ships.length).sort((a, b) => power(b) - power(a))[0] || null; }
+function canTarget(p) { return p.kind !== 'cap' && p.kind !== 'lair' && p.owner !== G.player && (!p.owner || atWar(G.player, p.owner)); }
+let CQ = { key: '', map: {} };
+function conquestOdds(p) {
+  const f = evalFleet(); if (!f || !canTarget(p)) return null;
+  const key = `${G.turn}|${f.id}|${f.ships.map(s => s.type + Math.round(s.hp)).join(',')}|${f.soldiers}|${heroesFor('fleet', f.id).map(h => h.id).join(',')}`;
+  if (CQ.key !== key) CQ = { key, map: {} };
+  const k = `${p.id}|${p.owner || ''}|${Math.round(p.def)}|${p.garrison}|${p.fort || 0}`;
+  const full = Math.max(f.soldiers, fstat(f).troop);
+  if (CQ.map[k] == null) { const v = full > f.soldiers ? Object.assign(JSON.parse(JSON.stringify(f)), { soldiers: full }) : f; CQ.map[k] = full < 1 ? 0 : Math.round(assaultOdds(v, p, 60).p * 100); }
+  return { f, pct: CQ.map[k], full, short: full > f.soldiers };
+}
+function conquestModal() {
+  const f = evalFleet(); if (!f) { modal(`<h2>佔領難易度</h2><p>目前沒有可出征的艦隊。</p><div class="btns"><button data-act="closeModal">關閉</button></div>`); return; }
+  const n = me(), from = f.dock != null ? port(f.dock) : null, here = from || { lon: (f.cell % W) / 2 - 180, lat: LAT0 - Math.floor(f.cell / W) / 2 };
+  const list = G.ports.filter(p => n.known[p.id] && canTarget(p)).map(p => { const o = conquestOdds(p), inc = portIncome(p, G.player); return { p, pct: o.pct, inc, km: Math.round(degDist(here, p) * 111) }; })
+    .sort((a, b) => b.pct - a.pct || a.km - b.km);
+  const def = p => p.owner ? `守軍 ${fmt(p.garrison)}` : `防禦 ${fmt(p.def)}`;
+  modal(`<h2>佔領難易度一覽</h2><p class="muted">以「${esc(f.name)}」（${f.ships.length} 艘${heroesFor('fleet', f.id).length ? '、含英雄' : ''}）<b>裝滿士兵 ${fmt(Math.max(f.soldiers, fstat(f).troop))} 人</b>模擬估算${f.soldiers < fstat(f).troop ? `；目前船上只有 ${fmt(f.soldiers)} 人，出征前記得回首都裝兵` : ''}。想換艦隊，先在「艦隊」頁選取再打開。只列出已探索、可以進攻的港口（中立港與交戰國殖民地）。</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0">${DIFFC.map(d => `<span class="badge" style="background:${d[2]};color:#fff">${d[1]}${d[0] ? ` ≥${d[0]}%` : ''}</span>`).join('')}<button class="alt" data-act="oddsMap" style="margin-left:auto">${ui.oddsMap ? '關閉地圖標示' : '在地圖上標示'}</button></div>
+    <div class="cql">${list.map(({ p, pct, inc, km }) => { const d = diffOf(pct); return `<div class="cqi"><span class="cqd" style="background:${d[2]}">${d[1]}<b>${pct}%</b></span><span class="cqn"><b>${esc(p.name)}</b> <small class="muted">${p.owner ? NAT[p.owner].name + '（交戰中）' : { city: '貿易城', tribe: '部落' }[p.kind]}・${'★'.repeat(p.size)}</small><small class="muted">${def(p)}・約 ${fmt(km)} 公里・佔領後每回合 +${inc.gold} 金${inc.res ? `、${RNAME[inc.res]} +${inc.amt}` : ''}</small></span><span class="row"><button class="alt" data-act="cqView" data-id="${p.id}">查看</button>${f.dock !== p.id ? `<button data-act="cqSail" data-id="${p.id}">前往</button>` : ''}</span></div>`; }).join('') || '<p class="muted">目前沒有可進攻的已知港口。</p>'}</div>
+    <p class="muted" style="margin-top:8px">成功率是模擬估計，實際戰鬥仍有運氣成分。補充士兵、升級船艦、加派武力高的英雄都能提高勝算。</p><div class="btns"><button data-act="closeModal">關閉</button></div>`);
+}
 function seaEncounters() {
   const reps = [];
   for (let a = 0; a < G.fleets.length; a++) for (let b = a + 1; b < G.fleets.length; b++) {
@@ -1663,6 +1689,7 @@ function draw() {
     ctx.lineWidth = 2; ctx.strokeStyle = '#2a1f14';
     drawPortIcon(p, x, y, r);
     if (p.posts.includes(G.player) && p.owner !== G.player) { ctx.fillStyle = NAT[G.player].color; ctx.beginPath(); ctx.arc(x + r, y - r, 3.5, 0, 7); ctx.fill(); }
+    if (ui.oddsMap && canTarget(p)) { const o = conquestOdds(p); if (o) { const d = diffOf(o.pct), rr = Math.max(7, r * 0.9); ctx.fillStyle = d[2]; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x - r * 1.3, y - r * 1.4, rr, 0, 7); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.font = `800 ${Math.round(rr * 1.05)}px "Noto Sans TC",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(d[1][0], x - r * 1.3, y - r * 1.35); ctx.textBaseline = 'alphabetic'; } }
     if (ui.port === p.id) { ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, r * 1.9, 0, 7); ctx.stroke(); }
     if (s > 3.2 || p.kind === 'cap' || p.owner === G.player) {
       ctx.font = `700 ${Math.max(11, Math.min(15, s * 1.3))}px "Noto Sans TC",sans-serif`;
@@ -1989,10 +2016,12 @@ function tavernHtml(p, docked) {
 }
 function pPort() {
   const n = me();
-  if (ui.port == null) return '<h2>港口</h2><p class="muted">點選地圖上的港口查看資訊。城堡是首都、房屋是貿易城、草屋是原住民部落、黑旗是海盜巢穴。</p>' + marketHtml();
+  if (ui.port == null) return '<h2>港口</h2><p class="muted">點選地圖上的港口查看資訊。城堡是首都、房屋是貿易城、草屋是原住民部落、黑旗是海盜巢穴。</p><div class="btns"><button data-act="conquest">佔領難易度一覽</button></div>' + marketHtml();
   const p = port(ui.port);
   const kind = { cap: '首都', city: '貿易城', tribe: '原住民部落', lair: '海盜巢穴' }[p.kind];
   let h = `<h2>${p.name} <span class="badge">${kind}</span></h2>`;
+  if (canTarget(p)) { const o = conquestOdds(p); if (o) { const d = diffOf(o.pct); h += `<div class="cqbar" style="--dc:${d[2]}"><span class="cqd" style="background:${d[2]}">${d[1]}<b>${o.pct}%</b></span><span>佔領難易度（以「${esc(o.f.name)}」裝滿 ${fmt(o.full)} 名士兵估算${o.short ? `，目前只有 ${fmt(o.f.soldiers)} 人` : ''}）</span><button class="alt" data-act="conquest">全部比較</button></div>`; } }
+  else if (p.owner && p.owner !== G.player && p.kind !== 'cap') h += `<p class="muted" style="margin:0 0 6px">與${NAT[p.owner].name}和平中，不能進攻這個港口。</p>`;
   const sf = ui.fleet && fleetById(ui.fleet);
   const here = G.fleets.filter(f => f.owner === G.player && f.dock === p.id);
   const f = (sf && sf.dock === p.id) ? sf : here[0];
@@ -2122,6 +2151,10 @@ document.addEventListener('click', e => {
   switch (act) {
     case 'tab': setTab(id); return;
     case 'closeModal': closeModal(); return;
+    case 'conquest': conquestModal(); return;
+    case 'cqView': $('modal').classList.add('hide'); b.dataset.act = 'focusPort'; { const p = port(+id); ui.port = p.id; ui.tab = 'port'; cam.x = p.lon + 180; cam.y = LAT0 - p.lat; cam.s = Math.max(cam.s, 6); clampCam(); render(); draw(); } return;
+    case 'oddsMap': ui.oddsMap = !ui.oddsMap; draw(); conquestModal(); toast(ui.oddsMap ? '地圖上已標示佔領難易度' : '已關閉地圖標示'); return;
+    case 'cqSail': { const fl = evalFleet(), q = port(+id); if (!fl) return; ui.fleet = fl.id; ui.port = q.id; route(fl, q.dock, q.id); closeModal(); return; }
     case 'music': MUS.toggle(); toast(MUS.on ? '音樂：開' : '音樂：關'); if (G && !$('game').classList.contains('hide')) render(); return;
     case 'help': help(); return;
     case 'helpMenu': modal(`<h2>說明</h2><div class="btns" style="flex-direction:column"><button data-act="advisor">顧問建議（下一步怎麼做）</button><button data-act="daily">每日任務與登入獎勵</button><button data-act="help">航海指南</button><button data-act="questList">新手任務一覽</button><button class="alt" data-act="slots">存檔／讀取</button></div><div class="btns"><button class="alt" data-act="closeModal">關閉</button></div>`); return;
